@@ -12,7 +12,7 @@ option(BURROW_GUI "Build the file manager window (needs SDL3 + OpenGL/GLES)" ON)
 option(BURROW_VENDOR_SDL "Download and build SDL3 statically (for distros without an SDL3 package)" OFF)
 option(BURROW_TESTS "Build the unit tests" ON)
 
-add_compile_options(-Wall -Wextra -Wno-unused-parameter -ffunction-sections -fdata-sections)
+add_compile_options(-Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -ffunction-sections -fdata-sections)
 add_link_options(-Wl,--gc-sections -Wl,--as-needed)
 add_compile_definitions(BURROW_VERSION="${PROJECT_VERSION}")
 find_package(Threads REQUIRED)
