@@ -605,10 +605,16 @@ void settingsDialog(App& a) {
         o.hint = "Add a folder path (e.g. ~/Games)";
         o.leading = Icon::Add;
         float iy = cursorY();
-        InputResult r = textInput("addpath", cursorX(), iy, contentW() - D(196), d.excludeInput, o);
-        bool addRoot = button("addroot", cursorX() + contentW() - D(188), iy, D(90), "Index it", ButtonKind::Secondary, Icon::None, !d.excludeInput.empty());
-        bool addEx = button("addex", cursorX() + contentW() - D(92), iy, D(92), "Skip it", ButtonKind::Secondary, Icon::None, !d.excludeInput.empty());
-        advance(D(40));
+        bool stack = contentW() < D(440);  // phone: buttons go under the field so the path stays readable
+        float fieldW = stack ? contentW() : contentW() - D(196);
+        InputResult r = textInput("addpath", cursorX(), iy, fieldW, d.excludeInput, o);
+        float by2 = stack ? iy + D(42) : iy;
+        float bw2 = stack ? (contentW() - D(8)) * 0.5f : D(90);
+        float bx2 = stack ? cursorX() : cursorX() + contentW() - D(188);
+        bool addRoot = button("addroot", bx2, by2, bw2, "Index it", ButtonKind::Secondary, Icon::None, !d.excludeInput.empty());
+        bool addEx = button("addex", stack ? bx2 + bw2 + D(8) : cursorX() + contentW() - D(92), by2, stack ? bw2 : D(92), "Skip it",
+                            ButtonKind::Secondary, Icon::None, !d.excludeInput.empty());
+        advance(stack ? D(82) : D(40));
         if ((addRoot || addEx || r.submitted) && !d.excludeInput.empty()) {
             std::string pth = fsx::normalizePath(d.excludeInput, a.home);
             if (!fsx::isDirectory(pth)) toast(a, "No folder at " + pth, "", nullptr, true);

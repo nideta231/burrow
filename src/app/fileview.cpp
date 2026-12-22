@@ -731,7 +731,11 @@ void drawPane(App& a, Tab& t, int index, float x0, float y0, float x1, float y1)
                 p.typeAhead.push_back(ch);
                 p.typeAheadAt = a.now;
             }
-            if (!typed.empty()) {
+            if (!typed.empty() && p.loading) p.typeAheadPending = true;
+            bool retry = p.typeAheadPending && !p.loading && a.now - p.typeAheadAt < 2.0;
+            if (!p.loading) p.typeAheadPending = false;
+            if (!typed.empty() || retry) {
+                if (typed.empty()) typed = p.typeAhead;
                 auto jump = [&](const std::string& prefix) {
                     for (auto& it : p.items) {
                         std::string nm = it.name;

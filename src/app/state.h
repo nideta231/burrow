@@ -87,6 +87,7 @@ struct Pane {
     bool filterOpen = false;
     std::string typeAhead;
     double typeAheadAt = 0;
+    bool typeAheadPending = false;   // typed while the folder was still loading: jump once it is in
     SearchState search;
     burrow::fs::DiskSpace space;
     std::string watchPath;           // folder the inotify watch follows

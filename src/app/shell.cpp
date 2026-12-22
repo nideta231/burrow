@@ -75,7 +75,7 @@ void drawBreadcrumb(App& a, Pane& p, float x, float y, float w, float h) {
             segs.push_back({part, acc});
         }
     }
-    if (p.search.active) segs.push_back({"Search", "", Icon::Search});
+    // While searching the box itself says so; the crumbs keep showing the folder (the "In <folder>" scope).
     auto segW = [&](const Seg& s, bool last) {
         float tw = s.label.empty() ? 0 : textWidth(s.label, last ? Weight::Semi : Weight::Regular, sz::body);
         return tw + (s.ic != Icon::None ? D(22) : 0) + D(16);
@@ -373,10 +373,9 @@ void drawSearchFilters(App& a, Pane& p, float x0, float y0, float x1, float& use
         x += w + gap;
     }
     static const char* whens[] = {"Any time", "Today", "This week", "This month", "This year"};
-    float ww = chipWidth(whens[s.when], Icon::Schedule) + D(16);
+    float ww = chipWidth(whens[s.when], Icon::Schedule, true);
     wrap(ww);
-    if (chip("when", x, y, whens[s.when], s.when != 0, Icon::Schedule)) openMenu("when_menu");
-    icon(dl, Icon::ExpandMore, x + ww - D(12), y + rowH * 0.5f, 14, s.when ? c.accentText : c.muted);
+    if (chip("when", x, y, whens[s.when], s.when != 0, Icon::Schedule, 28, true)) openMenu("when_menu");
     if (beginMenu("when_menu", 180)) {
         for (int i = 0; i < 5; ++i)
             if (menuItem(whens[i], Icon::None, nullptr, true, false, s.when == i)) {

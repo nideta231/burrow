@@ -1,0 +1,23 @@
+[Desktop Entry]
+Type=Application
+Name=Burrow
+GenericName=File Manager
+Comment=Browse files and find any of them as you type
+Exec=burrow %U
+TryExec=burrow
+Icon=io.github.nideta231.Burrow
+Terminal=false
+StartupNotify=true
+StartupWMClass=Burrow
+Categories=System;FileTools;FileManager;Utility;Core;
+Keywords=files;folders;search;find;explorer;manager;
+MimeType=inode/directory;
+Actions=NewWindow;Search;
+
+[Desktop Action NewWindow]
+Name=New Window
+Exec=burrow
+
+[Desktop Action Search]
+Name=Search Everything
+Exec=burrow --search

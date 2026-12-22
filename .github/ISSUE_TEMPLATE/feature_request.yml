@@ -1,0 +1,22 @@
+name: Feature request
+description: Something you'd like Burrow to do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The task, not the solution. For example, "I keep losing track of which folder I copied from".
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+      description: How you imagine it working. Mention another app if it does this well.
+  - type: checkboxes
+    id: contrib
+    attributes:
+      label: Contributing
+      options:
+        - label: I'd like to work on this myself

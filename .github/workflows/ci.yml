@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  # Build + unit tests + off-screen UI self-test on each supported distro, in its own container.
+  distro:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Arch Linux
+            image: archlinux:latest
+            deps: pacman -Syu --noconfirm --needed base-devel cmake ninja sdl3 zlib mesa xorg-server-xvfb git
+          - name: Fedora 42
+            image: fedora:42
+            deps: dnf install -y gcc-c++ cmake ninja-build SDL3-devel zlib-devel mesa-libGLES-devel mesa-dri-drivers xorg-x11-server-Xvfb git
+          - name: openSUSE Tumbleweed
+            image: opensuse/tumbleweed:latest
+            deps: zypper --non-interactive install gcc-c++ cmake ninja SDL3-devel zlib-devel Mesa-libGLESv2-devel Mesa-dri xvfb-run git tar gzip
+          - name: Debian 13
+            image: debian:trixie
+            deps: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y g++ cmake ninja-build libsdl3-dev zlib1g-dev libgles-dev libgl1-mesa-dri xvfb xauth git
+          - name: Ubuntu 24.04 (bundled SDL3)
+            image: ubuntu:24.04
+            vendor: ON
+            deps: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y g++ cmake ninja-build git ca-certificates zlib1g-dev libgles-dev libegl-dev libgl1-mesa-dri xvfb xauth libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxfixes-dev libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev
+    steps:
+      - name: Install build dependencies
+        run: ${{ matrix.deps }}
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBURROW_VENDOR_SDL=${{ matrix.vendor || 'OFF' }}
+      - name: Build
+        run: cmake --build build
+      - name: Unit tests
+        run: ./build/burrow_tests
+      - name: UI self-test (every screen, 3 sizes, 2 themes)
+        run: BURROW_SELFTEST=shots xvfb-run -a ./build/burrow
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens-${{ strategy.job-index }}
+          path: shots/*.png
+          if-no-files-found: ignore
+
+  # Real key presses against the real window and index daemon (Xvfb + xdotool).
+  e2e:
+    runs-on: ubuntu-24.04
+    container: archlinux:latest
+    steps:
+      - run: pacman -Syu --noconfirm --needed base-devel cmake ninja sdl3 zlib mesa xorg-server-xvfb xdotool imagemagick python git
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build
+      - run: python3 tests/e2e/run_e2e.py build/burrow --shots e2e-shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-shots
+          path: e2e-shots/*.png
+          if-no-files-found: ignore
+
+  # The index core alone (no window), as used on servers: `burrow search` over SSH.
+  headless:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - run: cmake -S . -B build -G Ninja -DBURROW_GUI=OFF && cmake --build build && ./build/burrow_tests
+      - run: ./build/burrow bench /usr | tail -20

@@ -94,11 +94,19 @@ void drawSidebar(App& a, float x0, float y0, float x1, float y1) {
     // Brand row, aligned with the toolbar.
     float th = toolbarH();
     float bx = x0 + D(18);
-    rect(root, bx, y0 + th * 0.5f - D(14), bx + D(28), y0 + th * 0.5f + D(14), c.accent, 8);
-    drawFileIcon(root, bx + D(14), y0 + th * 0.5f, D(20), fsx::FileKind::Folder, "");
-    // A tiny burrow mark: the folder sits in the accent tile; tint it for contrast.
-    rect(root, bx, y0 + th * 0.5f - D(14), bx + D(28), y0 + th * 0.5f + D(14), withAlpha(c.dark ? rgb(0x000000) : rgb(0xFFFFFF), 0.0f), 8);
-    text(root, bx + D(38), y0 + th * 0.5f - D(10), c.text, "Burrow", Weight::Semi, sz::title);
+    {
+        // The app mark (same drawing as packaging/burrow.svg): a folder with a search lens.
+        float t0 = y0 + th * 0.5f - D(14), s28 = D(28);
+        rect(root, bx, t0, bx + s28, t0 + s28, c.dark ? rgb(0x2A2E36) : rgb(0x22252C), 8);
+        float u = s28 / 128.0f;
+        auto P = [&](float x, float y) { return ImVec2(bx + x * u, t0 + y * u); };
+        root->AddRectFilled(P(24, 30), P(60, 46), mix(c.accent, rgb(0x000000), 0.3f), 8 * u);
+        root->AddRectFilled(P(24, 36), P(104, 54), mix(c.accent, rgb(0x000000), 0.3f), 8 * u);
+        root->AddRectFilled(P(24, 44), P(104, 98), c.accent, 8 * u);
+        root->AddCircle(P(60, 70), 13 * u, rgb(0x2A1D12), 20, 6 * u);
+        root->AddLine(P(69.5f, 79.5f), P(79.5f, 89.5f), rgb(0x2A1D12), 7 * u);
+    }
+    text(root, bx + D(38), y0 + th * 0.5f - D(9), c.text, "Burrow", Weight::Semi, sz::title);
     if (!narrow(a) && iconButton("hideside", x1 - D(42), y0 + (th - D(30)) * 0.5f, Icon::LeftPanelClose, "Hide sidebar", false, true, 30, 18, "F9"))
         a.settings.showSidebar = false;
     hline(root, x0, x1, y0 + th - D(1), c.borderSoft);

@@ -1,0 +1,31 @@
+name: Distro / performance report
+description: Burrow on your machine (works, breaks, or numbers from `burrow bench`)
+labels: [distro-report]
+body:
+  - type: input
+    id: distro
+    attributes:
+      label: Distro, version and desktop
+      placeholder: Linux Mint 22, Cinnamon, X11
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: Result
+      options:
+        - Builds and works
+        - Builds, but something is broken
+        - Doesn't build
+    validations:
+      required: true
+  - type: textarea
+    id: bench
+    attributes:
+      label: burrow bench / burrow status output
+      render: text
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Package names you needed, errors, GPU and driver, disk type.

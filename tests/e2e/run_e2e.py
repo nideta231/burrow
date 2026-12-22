@@ -77,8 +77,8 @@ def key(*keys):
 
 
 def typ(text):
-    xdo("type", "--delay", "40", text)
-    time.sleep(0.4)
+    xdo("type", "--delay", "60", text)
+    time.sleep(0.5)
 
 
 def shot(name):
@@ -124,7 +124,11 @@ def rss_kb(pid):
 
 try:
     time.sleep(2.5)
-    xdo("mousemove", "700", "400")
+    wid = subprocess.run(["xdotool", "search", "--name", "^Burrow$"], env=env, capture_output=True, text=True).stdout.split()
+    if wid:
+        xdo("windowmove", wid[0], "0", "0")  # no window manager on Xvfb
+        time.sleep(0.3)
+    xdo("mousemove", "700", "600")
     xdo("click", "1")  # focus the window (empty space below the files)
     time.sleep(0.3)
     shot("start")
@@ -159,6 +163,7 @@ try:
     typ("not")
     key("Delete")
     check("Delete moves to Trash", wait_for(lambda: not os.path.exists(p("notes.txt")) and any(n.startswith("notes") for n in trash_files())))
+    time.sleep(0.6)  # the file is in the Trash a moment before the job reports done (and becomes undoable)
     shot("trashed")
     key("ctrl+z")
     check("Ctrl+Z restores", wait_for(lambda: os.path.exists(p("notes.txt"))))
@@ -173,7 +178,7 @@ try:
     check("copy and paste", wait_for(lambda: os.path.exists(p("Alpha/summary.pdf"))))
     shot("pasted")
     key("alt+Up")
-    time.sleep(0.5)
+    time.sleep(1.0)
 
     # Enter on a file opens it with the default app for its type.
     typ("notes")

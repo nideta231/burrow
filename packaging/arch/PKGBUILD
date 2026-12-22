@@ -1,0 +1,30 @@
+# Maintainer: Nath <nideta231@gmail.com>
+pkgname=burrow
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Light file manager with instant search of every drive"
+arch=('x86_64' 'aarch64')
+url="https://github.com/nideta231/burrow"
+license=('MIT')
+depends=('sdl3' 'zlib' 'libglvnd' 'shared-mime-info')
+makedepends=('cmake' 'ninja')
+optdepends=('ffmpegthumbnailer: video thumbnails'
+            'poppler: PDF thumbnails'
+            'libarchive: extract and create archives (bsdtar)'
+            'udisks2: mount drives and USB sticks without root')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cmake -S "$pkgname-$pkgver" -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+  cmake --build build
+}
+
+check() {
+  ./build/burrow_tests
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+  install -Dm644 "$pkgname-$pkgver/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

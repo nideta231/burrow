@@ -1,0 +1,44 @@
+name: Bug report
+description: Something doesn't work or looks wrong
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead. Screenshots help a lot.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ~/Downloads
+        2. Select two files and press F2
+        3. ...
+  - type: input
+    id: version
+    attributes:
+      label: Burrow version
+      description: Output of `burrow version`
+    validations:
+      required: true
+  - type: input
+    id: distro
+    attributes:
+      label: Distro and desktop
+      placeholder: Fedora 42, GNOME 48, Wayland
+    validations:
+      required: true
+  - type: input
+    id: install
+    attributes:
+      label: How you installed it
+      placeholder: AppImage / AUR / built from source
+  - type: textarea
+    id: status
+    attributes:
+      label: Index status (for search problems)
+      description: Output of `burrow status`
+      render: text

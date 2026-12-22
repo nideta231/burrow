@@ -1,0 +1,17 @@
+# Optional: keep the Burrow index warm from login, so the first search is instant.
+# (Without it, the window starts the index service on demand.)
+#   systemctl --user enable --now burrow-index.service
+[Unit]
+Description=Burrow file index
+Documentation=https://github.com/nideta231/burrow
+
+[Service]
+Type=simple
+ExecStart=@CMAKE_INSTALL_FULL_BINDIR@/burrow daemon --foreground
+Restart=on-failure
+Nice=10
+IOSchedulingClass=idle
+MemoryHigh=200M
+
+[Install]
+WantedBy=default.target

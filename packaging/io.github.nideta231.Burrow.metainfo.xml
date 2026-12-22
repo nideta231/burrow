@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.nideta231.Burrow</id>
+  <name>Burrow</name>
+  <summary>Light file manager with instant search</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="io.github.nideta231">
+    <name>Nath</name>
+  </developer>
+  <description>
+    <p>
+      Burrow is a file manager that finds any file on your drives as you type, while using less
+      memory than most file managers use for browsing alone. It keeps one compact index of file
+      names (about 45 MB for a million files) instead of a desktop search database.
+    </p>
+    <ul>
+      <li>Search every drive in milliseconds, with filters for type, size and date</li>
+      <li>Search inside files when you need it, without a content database</li>
+      <li>Tabs, split view, details/icons/compact views, preview pane and thumbnails</li>
+      <li>Copy and move with progress, conflict choices and undo; the shared Trash</li>
+      <li>Batch rename, archives, drives and USB sticks, open with, terminal here</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.nideta231.Burrow.desktop</launchable>
+  <url type="homepage">https://github.com/nideta231/burrow</url>
+  <url type="bugtracker">https://github.com/nideta231/burrow/issues</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Browsing the home folder</caption>
+      <image>https://raw.githubusercontent.com/nideta231/burrow/main/docs/media/home-dark.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Searching every drive as you type</caption>
+      <image>https://raw.githubusercontent.com/nideta231/burrow/main/docs/media/search-dark.png</image>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-23"/>
+  </releases>
+</component>

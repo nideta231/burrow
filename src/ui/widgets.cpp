@@ -128,13 +128,13 @@ bool button(const char* id, float x, float y, float w, const char* label, Button
     return clicked && enabled;
 }
 
-float chipWidth(const char* label, Icon ic) {
-    return textWidth(label, Weight::Regular, sz::small) + D(22) + (ic != Icon::None ? D(20) : 0);
+float chipWidth(const char* label, Icon ic, bool dropdown) {
+    return textWidth(label, Weight::Regular, sz::small) + D(22) + (ic != Icon::None ? D(20) : 0) + (dropdown ? D(16) : 0);
 }
 
-bool chip(const char* id, float x, float y, const char* label, bool active, Icon ic, float hDp) {
+bool chip(const char* id, float x, float y, const char* label, bool active, Icon ic, float hDp, bool dropdown) {
     KeepCursor keep;
-    float w = chipWidth(label, ic);
+    float w = chipWidth(label, ic, dropdown);
     ImGui::SetCursorScreenPos(ImVec2(x, y));
     ImGui::PushID(id);
     bool clicked = ImGui::InvisibleButton("##c", ImVec2(w, D(hDp)));
@@ -153,6 +153,7 @@ bool chip(const char* id, float x, float y, const char* label, bool active, Icon
         tx += D(20);
     }
     textMid(dl, tx, y, y + D(hDp), fg, label, active ? Weight::Semi : Weight::Regular, sz::small);
+    if (dropdown) icon(dl, Icon::ExpandMore, x + w - D(14), y + D(hDp) * 0.5f, 15, fg);
     handCursor();
     ImGui::PopID();
     return clicked;

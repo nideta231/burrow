@@ -20,8 +20,9 @@ float buttonWidth(const char* label, Icon ic = Icon::None);
 bool button(const char* id, float x, float y, float wPx, const char* label, ButtonKind kind = ButtonKind::Secondary,
             Icon ic = Icon::None, bool enabled = true, float hDp = 34);
 
-float chipWidth(const char* label, Icon ic = Icon::None);
-bool chip(const char* id, float x, float y, const char* label, bool active, Icon ic = Icon::None, float hDp = 28);
+float chipWidth(const char* label, Icon ic = Icon::None, bool dropdown = false);
+bool chip(const char* id, float x, float y, const char* label, bool active, Icon ic = Icon::None, float hDp = 28,
+          bool dropdown = false);  // dropdown: a chevron inside the chip (it opens a menu)
 
 bool toggle(const char* id, float x, float y, bool& value);
 bool checkbox(const char* id, float x, float y, bool& value, const char* label);

@@ -14,6 +14,7 @@
 #include "app/ui.h"
 #include "cli.h"
 #include "core/loop.h"
+#include "fs/fmt.h"
 #include "gfx/gl_api.h"
 #include "gfx/gl_backend.h"
 #include "gfx/renderer.h"
@@ -21,6 +22,7 @@
 #include "imgui_impl_sdl3.h"
 #include "imgui_internal.h"
 #include "ui/theme.h"
+#include <malloc.h>
 
 using namespace burrow;
 
@@ -118,6 +120,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     SDL_GL_SetSwapInterval(1);
+    if (SDL_getenv("BURROW_MEMLOG")) std::fprintf(stderr, "mem after GL: %zu KB\n", mallinfo2().uordblks / 1024);
     SDL_SetWindowMinimumSize(boot.window, 360, 480);
 
     IMGUI_CHECKVERSION();
@@ -159,7 +162,9 @@ int main(int argc, char** argv) {
     std::vector<std::string> open;
     for (int i = 1; i < argc; ++i)
         if (argv[i][0] != '-') open.push_back(argv[i]);
+    if (SDL_getenv("BURROW_MEMLOG")) std::fprintf(stderr, "mem before init: %zu KB\n", mallinfo2().uordblks / 1024);
     app::init(a, open);
+    if (SDL_getenv("BURROW_MEMLOG")) std::fprintf(stderr, "mem after init: %zu KB\n", mallinfo2().uordblks / 1024);
     ui::setTheme(a.settings.theme, a.settings.accent);
     float density = SDL_GetWindowDisplayScale(boot.window);
     if (density <= 0.01f) density = 1.0f;
@@ -195,6 +200,7 @@ int main(int argc, char** argv) {
             glBackendRender(ImGui::GetDrawData());
             SDL_GL_SwapWindow(boot.window);
             a.thumbs.trim();
+            if (SDL_getenv("BURROW_MEMLOG") && ImGui::GetFrameCount() % 60 == 3) std::fprintf(stderr, "mem frame %d: %zu KB\n", ImGui::GetFrameCount(), mallinfo2().uordblks / 1024);
             redraw = false;
             if (a.quit) break;
         }

@@ -9,3 +9,5 @@ compile_commands.json
 .vscode/
 .idea/
 docs/media/raw/
+build-distro/
+build-distro-summary.txt

@@ -1,0 +1,26 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  appimage:
+    runs-on: ubuntu-22.04  # oldest glibc we support, so the AppImage runs on older distros too
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build zlib1g-dev libgles-dev libegl-dev libx11-dev libxext-dev libxrandr-dev \
+            libxcursor-dev libxi-dev libxss-dev libxfixes-dev libxkbcommon-dev libwayland-dev wayland-protocols \
+            libdecor-0-dev file desktop-file-utils
+      - run: packaging/appimage.sh
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/Burrow-*.AppImage
+            dist/Burrow-*.AppImage.sha256
+          generate_release_notes: true

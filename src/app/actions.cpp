@@ -324,12 +324,21 @@ void dropOnto(App& a, const std::vector<std::string>& paths, const std::string& 
 }
 
 void undoLast(App& a) {
+    // A job still running isn't on the undo stack yet: undoing now would undo the step before it.
+    if (a.jobs.anyActive()) {
+        toast(a, "Wait for the current file operation to finish, then undo");
+        return;
+    }
+    if (!a.jobs.jobs().empty()) frame(a);  // a job just finished: record it before undoing
     if (a.undo.empty()) {
         toast(a, "Nothing to undo");
         return;
     }
     UndoStep u = a.undo.back();
     a.undo.pop_back();
+    // The step's own "… Undo" toast would now offer to undo something else: close it.
+    for (auto& t : a.toasts)
+        if (t.action == "Undo" && t.until > a.now) t.until = a.now;
     std::string err;
     size_t done = 0;
     switch (u.kind) {
