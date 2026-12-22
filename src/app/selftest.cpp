@@ -1,0 +1,280 @@
+// BURROW_SELFTEST=<dir>: renders every main screen off-screen at desktop, tablet and phone sizes
+// in both themes, from a generated demo home folder, and writes PNGs (used for the README and
+// for layout checks in CI). Search results are injected (no daemon needed).
+#include <SDL3/SDL.h>
+#include <sys/stat.h>
+#include <sys/time.h>
+#include <unistd.h>
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <functional>
+#include <string>
+#include <vector>
+
+#include "app/ui.h"
+#include "core/png.h"
+#include "fs/fmt.h"
+#include "fs/mime.h"
+#include "gfx/gl_api.h"
+#include "gfx/gl_backend.h"
+#include "imgui.h"
+#include "imgui_impl_sdl3.h"
+#include "imgui_internal.h"
+#include "ui/theme.h"
+
+namespace app {
+
+namespace fsx = burrow::fs;
+
+namespace {
+
+const int64_t kNow = 1797994800;  // Wed 23 Dec 2026 10:00 (UTC+7)
+
+void mkfile(const std::string& path, size_t bytes, int64_t ageSec) {
+    std::string dir = fsx::parentPath(path);
+    std::string cur;
+    for (auto& part : fsx::pathParts(dir)) {
+        cur = part == "/" ? "/" : fsx::joinPath(cur, part);
+        mkdir(cur.c_str(), 0755);
+    }
+    if (path.back() == '/') return;
+    std::ofstream o(path, std::ios::binary);
+    std::string chunk(std::min<size_t>(bytes, 65536), 'x');
+    if (fsx::extensionOf(path) == "md" || fsx::extensionOf(path) == "txt" || fsx::extensionOf(path) == "cpp")
+        chunk = "# Notes\n\nBurrow keeps one small index of every file name and searches it as you type.\n";
+    size_t left = bytes;
+    while (left > 0) {
+        size_t n = std::min(left, chunk.size());
+        o.write(chunk.data(), long(n));
+        left -= n;
+    }
+    o.close();
+    struct timeval tv[2];
+    tv[0].tv_sec = tv[1].tv_sec = kNow - ageSec;
+    tv[0].tv_usec = tv[1].tv_usec = 0;
+    utimes(path.c_str(), tv);
+}
+
+void mkdirAged(const std::string& path, int64_t ageSec) {
+    mkfile(path + "/", 0, 0);
+    struct timeval tv[2];
+    tv[0].tv_sec = tv[1].tv_sec = kNow - ageSec;
+    tv[0].tv_usec = tv[1].tv_usec = 0;
+    utimes(path.c_str(), tv);
+}
+
+std::string makeDemoHome(const std::string& root) {
+    std::string h = root + "/home/sam";
+    const int64_t D = 86400;
+    struct F {
+        const char* p;
+        size_t sz;
+        int64_t age;
+    } files[] = {
+        {"Documents/Invoices/invoice-2026-11.pdf", 182000, 30 * D}, {"Documents/Invoices/invoice-2026-12.pdf", 176000, 2 * D},
+        {"Documents/Taxes 2025.xlsx", 48000, 90 * D}, {"Documents/Lease agreement.docx", 92000, 200 * D},
+        {"Documents/notes.md", 2400, 3600}, {"Downloads/burrow-0.1.0-x86_64.AppImage", 3900000, 7200},
+        {"Downloads/holiday-photos.zip", 412000000, 5 * D}, {"Downloads/manual.pdf", 2300000, 12 * D},
+        {"Pictures/Screenshots/screen-01.png", 820000, 1 * D}, {"Pictures/Trip/beach.jpg", 3400000, 40 * D},
+        {"Music/Lofi/rain.flac", 31000000, 60 * D}, {"Videos/demo.mp4", 88000000, 9 * D},
+        {"Workspace/burrow/src/main.cpp", 9900, 1800}, {"Workspace/burrow/README.md", 12000, 1800},
+        {"Workspace/website/index.html", 7000, 20 * D}, {"Desktop/todo.txt", 300, 4 * 3600},
+        {"report-q4.pdf", 640000, 3 * D}, {"budget.ods", 22000, 6 * D}, {"presentation.pptx", 5400000, 10 * D},
+        {"photo-0412.jpg", 2900000, 14 * D}, {"backup.tar.zst", 920000000, 33 * D}, {"song.mp3", 6100000, 50 * D},
+        {"run.sh", 400, 70 * D}, {".bashrc", 3700, 100 * D},
+    };
+    for (auto& f : files) mkfile(h + "/" + f.p, f.sz, f.age);
+    for (const char* d : {"Desktop", "Documents", "Downloads", "Music", "Pictures", "Videos", "Workspace", "Games"})
+        mkdirAged(h + "/" + d, 2 * D);
+    std::ofstream ud(h + "/.config/user-dirs.dirs");
+    mkfile(h + "/.config/burrow/x", 0, 0);
+    unlink((h + "/.config/burrow/x").c_str());
+    return h;
+}
+
+struct Step {
+    const char* name;
+    std::function<void(App&)> setup;
+};
+
+void waitLoads(App& a) {
+    for (int i = 0; i < 200; ++i) {
+        frame(a);
+        bool busy = false;
+        for (auto& t : a.tabs)
+            for (auto& p : t.panes) busy |= p.loading;
+        if (!busy) return;
+        SDL_Delay(5);
+    }
+}
+
+void fakeSearch(App& a, const std::string& text, const std::vector<std::string>& paths, double ms) {
+    Pane& p = a.pane();
+    startSearch(a, p);
+    p.search.text = text;
+    p.search.dirty = false;
+    p.search.total = paths.size() * 37 + 4;
+    p.search.ms = ms;
+    p.search.words = {text};
+    p.items.clear();
+    for (auto& path : paths) {
+        fsx::FileEntry e;
+        if (!fsx::statEntry(path, e)) continue;
+        Item it;
+        it.name = e.name;
+        it.path = path;
+        it.folder = fsx::parentPath(path);
+        it.size = e.size;
+        it.mtime = e.mtime;
+        it.dir = e.dir;
+        it.kind = fsx::kindFor(e.name, e.dir);
+        it.ext = e.dir ? "" : fsx::extensionOf(e.name);
+        p.items.push_back(it);
+    }
+}
+
+}  // namespace
+
+int runSelftest(const char* outDir) {
+    mkdir(outDir, 0755);
+    std::string root = std::string(outDir) + "/demo-root";
+    std::string home = makeDemoHome(root);
+    setenv("HOME", home.c_str(), 1);
+    setenv("XDG_CONFIG_HOME", (home + "/.config").c_str(), 1);
+    setenv("XDG_DATA_HOME", (home + "/.local/share").c_str(), 1);
+    setenv("XDG_CACHE_HOME", (home + "/.cache").c_str(), 1);
+    std::vector<Step> steps = {
+        {"home", [&](App& a) { selectOnly(a.pane(), home + "/report-q4.pdf"); }},
+        {"grid", [&](App& a) {
+             a.settings.view = "grid";
+             navigate(a, a.pane(), home + "/Downloads");
+             waitLoads(a);
+             selectOnly(a.pane(), home + "/Downloads/holiday-photos.zip");
+         }},
+        {"search", [&](App& a) {
+             fakeSearch(a, "invoice",
+                        {home + "/Documents/Invoices/invoice-2026-12.pdf", home + "/Documents/Invoices/invoice-2026-11.pdf",
+                         home + "/Documents/Invoices", home + "/Downloads/manual.pdf"},
+                        3.2);
+         }},
+        {"menu", [&](App& a) {
+             selectOnly(a.pane(), home + "/presentation.pptx");
+             a.menuTarget = home + "/presentation.pptx";
+         }},
+        {"split", [&](App& a) {
+             toggleSplit(a);
+             navigate(a, a.tab().panes[1], home + "/Documents");
+             waitLoads(a);
+         }},
+        {"settings", [&](App& a) {
+             a.dlg.settingsOpen = true;
+             a.dlg.settingsTab = 2;
+         }},
+        {"rename", [&](App& a) {
+             selectOnly(a.pane(), home + "/photo-0412.jpg");
+             startRename(a, a.pane());
+         }},
+    };
+    struct Size {
+        const char* tag;
+        int w, h;
+        float scale;
+    } sizes[] = {{"desktop", 1440, 900, 1.0f}, {"tablet", 900, 1200, 1.0f}, {"phone", 412, 892, 1.0f}};
+    const char* only = SDL_getenv("BURROW_SELFTEST_ONLY");
+    int failures = 0, shots = 0;
+    for (const char* theme : {"dark", "light"}) {
+        for (auto& sz : sizes) {
+            int fbW = int(sz.w * sz.scale), fbH = int(sz.h * sz.scale);
+            GLuint fbo = 0, tex = 0;
+            burrow::gl.GenTextures(1, &tex);
+            burrow::gl.BindTexture(GL_TEXTURE_2D, tex);
+            burrow::gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, fbW, fbH, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+            burrow::gl.GenFramebuffers(1, &fbo);
+            burrow::gl.BindFramebuffer(GL_FRAMEBUFFER, fbo);
+            burrow::gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
+            for (auto& st : steps) {
+                std::string name = std::string(st.name) + "-" + sz.tag + "-" + theme;
+                if (only && !std::strstr(name.c_str(), only)) continue;
+                ImGuiContext& g = *ImGui::GetCurrentContext();
+                while (!g.OpenPopupStack.empty()) ImGui::ClosePopupToLevel(g.OpenPopupStack.Size - 1, true);
+                ImGui::ClearActiveID();
+                ImGui::FocusWindow(nullptr);
+                App a;
+                a.selftest = true;
+                init(a, {home});
+                a.settings = Settings();
+                a.settings.theme = theme;
+                a.settings.showPreview = true;
+                waitLoads(a);
+                ui::setTheme(theme, "amber");
+                // Same sidebar on every machine: demo drives instead of the host's.
+                a.drives.clear();
+                fsx::Place d1{fsx::PlaceKind::Drive, "System", "/", "/dev/nvme0n1p2", "btrfs", 512ull << 30, 191ull << 30, true, false, true};
+                fsx::Place d2{fsx::PlaceKind::Drive, "Games", root + "/mnt/games", "/dev/sda1", "ext4", 2000ull << 30, 410ull << 30, true, false, false};
+                fsx::Place d3{fsx::PlaceKind::Removable, "USB stick", root + "/media/usb", "/dev/sdb1", "exfat", 64ull << 30, 51ull << 30, true, true, false};
+                a.drives = {d1, d2, d3};
+                a.trashCount = 3;
+                bool menuStep = std::strcmp(st.name, "menu") == 0;
+                bool phoneSize = sz.w < 600;
+                ImVec2 mouse = menuStep ? (phoneSize ? ImVec2(200, 547) : ImVec2(float(fbW) * 0.32f, 430)) : ImVec2(-1e5f, -1e5f);
+                ui::gS = sz.scale;
+                ImGui::GetStyle().FontSizeBase = ui::D(ui::sz::body);
+                st.setup(a);
+                waitLoads(a);
+                for (int k = 0; k < 40; ++k) {  // let animations settle
+                    frame(a);
+                    ui::animFrame(1000.0 + k * 0.05);
+                    a.now = 1000.0 + k * 0.05;
+                    for (auto& t : a.tabs)
+                        for (auto& p : t.panes) p.shownAt = -10;
+                    ImGuiIO& io = ImGui::GetIO();
+                    burrow::glBackendNewFrame();
+                    ImGui_ImplSDL3_NewFrame();
+                    io.DisplaySize = ImVec2(float(fbW), float(fbH));
+                    io.DisplayFramebufferScale = ImVec2(1, 1);
+                    io.AddMousePosEvent(mouse.x, mouse.y);
+                    io.DeltaTime = 0.05f;
+                    ImGui::NewFrame();
+                    if (menuStep && k == 2) a.pendingMenu = "item";
+                    drawApp(a);
+                    ImGui::Render();
+                    burrow::gl.BindFramebuffer(GL_FRAMEBUFFER, fbo);
+                    burrow::gl.Viewport(0, 0, fbW, fbH);
+                    ImVec4 bg = ImGui::ColorConvertU32ToFloat4(ui::pal().bg);
+                    burrow::gl.ClearColor(bg.x, bg.y, bg.z, 1);
+                    burrow::gl.Clear(GL_COLOR_BUFFER_BIT);
+                    burrow::glBackendRender(ImGui::GetDrawData());
+                }
+                std::vector<uint8_t> px(size_t(fbW) * fbH * 4), flip(px.size());
+                burrow::gl.ReadPixels(0, 0, fbW, fbH, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+                size_t nonBg = 0;
+                for (int y = 0; y < fbH; ++y) {
+                    std::memcpy(&flip[size_t(y) * fbW * 4], &px[size_t(fbH - 1 - y) * fbW * 4], size_t(fbW) * 4);
+                }
+                uint32_t bgc = ui::pal().bg;
+                for (size_t i = 0; i < flip.size(); i += 4) {
+                    flip[i + 3] = 255;
+                    uint32_t c = uint32_t(flip[i]) | uint32_t(flip[i + 1]) << 8 | uint32_t(flip[i + 2]) << 16 | 0xFF000000u;
+                    if (c != bgc) ++nonBg;
+                }
+                std::string out = std::string(outDir) + "/" + name + ".png";
+                bool ok = nonBg > 2000 && burrow::writePng(out, fbW, fbH, flip.data());
+                std::printf("SELFTEST %s %s (%zu drawn px)\n", ok ? "PASS" : "FAIL", name.c_str(), nonBg);
+                failures += ok ? 0 : 1;
+                ++shots;
+                a.thumbs.stop();
+                a.quit = true;
+            }
+            burrow::gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+            burrow::gl.DeleteFramebuffers(1, &fbo);
+            burrow::gl.DeleteTextures(1, &tex);
+        }
+    }
+    std::printf("SELFTEST DONE shots=%d failures=%d\n", shots, failures);
+    return failures == 0 ? 0 : 1;
+}
+
+}  // namespace app

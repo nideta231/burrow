@@ -40,7 +40,8 @@ void chunk(std::vector<uint8_t>& out, const char* type, const std::vector<uint8_
 
 }  // namespace
 
-bool writePng(const std::string& path, int w, int h, const uint8_t* rgba) {
+bool writePng(const std::string& path, int w, int h, const uint8_t* rgba,
+              const std::vector<std::pair<std::string, std::string>>& text) {
     if (w <= 0 || h <= 0 || !rgba) return false;
     if (!crcReady) initCrc();
     std::vector<uint8_t> raw;
@@ -76,14 +77,21 @@ bool writePng(const std::string& path, int w, int h, const uint8_t* rgba) {
     put32(ihdr, static_cast<uint32_t>(w)); put32(ihdr, static_cast<uint32_t>(h));
     ihdr.insert(ihdr.end(), {8, 6, 0, 0, 0});
     chunk(out, "IHDR", ihdr);
+    for (auto& [k, v] : text) {  // tEXt (freedesktop thumbnails store Thumb::URI / Thumb::MTime here)
+        std::vector<uint8_t> t(k.begin(), k.end());
+        t.push_back(0);
+        t.insert(t.end(), v.begin(), v.end());
+        chunk(out, "tEXt", t);
+    }
     chunk(out, "IDAT", z);
     chunk(out, "IEND", {});
 
-    FILE* f = std::fopen(path.c_str(), "wb");
+    std::string tmp = path + ".part";
+    FILE* f = std::fopen(tmp.c_str(), "wb");
     if (!f) return false;
     bool ok = std::fwrite(out.data(), 1, out.size(), f) == out.size();
-    std::fclose(f);
-    return ok;
+    ok = std::fclose(f) == 0 && ok;
+    return ok && std::rename(tmp.c_str(), path.c_str()) == 0;
 }
 
 }  // namespace burrow

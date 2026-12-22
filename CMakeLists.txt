@@ -56,6 +56,7 @@ if(BURROW_GUI)
     set(SDL_TARGET SDL3::SDL3)
   endif()
   find_package(ZLIB REQUIRED)
+  find_library(GLES_LIB GLESv2 REQUIRED)  # libglvnd / Mesa: present on every desktop distro
 
   set(IMGUI_DIR ${CMAKE_SOURCE_DIR}/third_party/imgui)
   add_library(imgui STATIC
@@ -81,7 +82,7 @@ if(BURROW_GUI)
     ImGui_ImplOpenGL3_UpdateTexture=ImGui_ImplOpenGL3ES_UpdateTexture
     ImGui_ImplOpenGL3_GetRenderState=ImGui_ImplOpenGL3ES_GetRenderState
     ImGui_ImplOpenGL3_InitLoader=ImGui_ImplOpenGL3ES_InitLoader)
-  target_link_libraries(imgui_gl_es PUBLIC ${CMAKE_DL_LIBS})
+  target_link_libraries(imgui_gl_es PUBLIC ${GLES_LIB} ${CMAKE_DL_LIBS})
   add_library(imgui_gl STATIC ${IMGUI_DIR}/backends/imgui_impl_opengl3.cpp)
   target_include_directories(imgui_gl PRIVATE ${IMGUI_DIR} ${IMGUI_DIR}/backends)
   target_compile_options(imgui_gl PRIVATE -w)
@@ -143,4 +144,3 @@ install(FILES packaging/burrow.desktop DESTINATION share/applications RENAME io.
 install(FILES packaging/burrow.svg DESTINATION share/icons/hicolor/scalable/apps RENAME io.github.nideta231.Burrow.svg)
 install(FILES packaging/io.github.nideta231.Burrow.metainfo.xml DESTINATION share/metainfo)
 install(FILES packaging/burrow-index.service DESTINATION lib/systemd/user)
-install(FILES packaging/org.kde.krunner.burrow.desktop DESTINATION share/krunner/dbusplugins OPTIONAL)
