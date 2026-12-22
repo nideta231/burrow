@@ -146,6 +146,9 @@ void Engine::initialLoad() {
         loaded = ix_.load(cfg_.snapshotFile, err);
     }
     if (loaded) {
+        // Watch first (the snapshot already knows the folders), so live updates work while the
+        // catch-up sweep below re-checks every folder.
+        watchSetup();
         // Snapshot is from the last run: catch up on what changed since then.
         sweep(ix_, mu_, scan_, false, &stop_);
         lastSweep_ = nowSeconds();
@@ -177,7 +180,7 @@ void Engine::addWatch(const std::string& path, int depth) {
 }
 
 void Engine::watchSetup() {
-    if (!cfg_.watchHome) return;
+    if (!cfg_.watchHome || inotify_ >= 0) return;
     inotify_ = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
     if (inotify_ < 0) return;
     // Home and two levels below it: where people create, download and rename files.
