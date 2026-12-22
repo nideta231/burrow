@@ -1,0 +1,11 @@
+build/
+build-*/
+/out/
+*.AppImage
+*.o
+*.a
+compile_commands.json
+.cache/
+.vscode/
+.idea/
+docs/media/raw/
