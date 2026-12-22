@@ -187,8 +187,8 @@ try:
     key("ctrl+v")
     check("copy and paste", wait_for(lambda: os.path.exists(p("Alpha/summary.pdf"))))
     shot("pasted")
-    key("alt+Up")
-    time.sleep(1.0)
+    key("BackSpace")  # up one folder (Alt+Up does the same; Backspace avoids Xvfb keymap differences in CI)
+    check("Backspace goes up", wait_for(lambda: "path=" + home + "\n" in open(env["BURROW_UI_STATE"]).read()))
 
     # Enter on a file opens it with the default app for its type.
     typ("notes")
