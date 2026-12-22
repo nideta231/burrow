@@ -8,6 +8,7 @@
 #include <shared_mutex>
 #include <thread>
 
+#include "index/engine.h"
 #include "index/scanner.h"
 #include "index/search.h"
 #include "test.h"
@@ -147,4 +148,15 @@ TEST(content_search_finds_text) {
         CHECK(hits[0].snippet.find("Secret") != std::string::npos);
     }
     rmrf(d);
+}
+
+TEST(engine_explicit_root_beats_builtin_skip) {
+    burrow::EngineConfig cfg;
+    cfg.roots = {"/tmp/project"};
+    burrow::ScanOptions o = burrow::scanOptionsFor(cfg);
+    CHECK(!burrow::isExcluded("/tmp/project/src", o.excludes));
+    CHECK(burrow::isExcluded("/proc/1", o.excludes));
+    cfg.excludes = {"/tmp/project/build"};
+    o = burrow::scanOptionsFor(cfg);
+    CHECK(burrow::isExcluded("/tmp/project/build/x", o.excludes));
 }

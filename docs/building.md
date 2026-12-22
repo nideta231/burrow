@@ -19,7 +19,7 @@ sudo dnf install gcc-c++ cmake ninja-build SDL3-devel zlib-devel mesa-libGLES-de
 
 **openSUSE Tumbleweed**
 ```sh
-sudo zypper install gcc-c++ cmake ninja SDL3-devel zlib-devel Mesa-libGLESv2-devel
+sudo zypper install gcc-c++ cmake ninja SDL3-devel zlib-devel Mesa-libGLESv2-devel Mesa-libGLESv3-devel
 ```
 
 **Debian 13 (trixie)**

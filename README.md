@@ -159,7 +159,7 @@ Details and trade-offs: [docs/architecture.md](docs/architecture.md).
 
 Every claim in this README is checked by code in this repo:
 
-- `build/burrow_tests`: 29 unit tests covering the index, query language, scanner, Trash, copy/move with conflicts, archives and more.
+- `build/burrow_tests`: 30 unit tests covering the index, query language, scanner, Trash, copy/move with conflicts, archives and more.
 - `BURROW_SELFTEST=<dir> burrow`: renders 7 screens × 3 window sizes × 2 themes off-screen. The screenshots above come from it.
 - `tests/e2e/run_e2e.py`: starts the real app on a private X server and presses real keys, then checks the files on disk.
   It covers new folder, rename, Esc to cancel, Trash and undo, copy/paste, opening with the default app, and search.

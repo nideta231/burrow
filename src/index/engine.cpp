@@ -1,5 +1,7 @@
 #include "index/engine.h"
 
+#include <algorithm>
+
 #include <malloc.h>
 #include <poll.h>
 #include <pwd.h>
@@ -93,6 +95,16 @@ ScanOptions scanOptionsFor(const EngineConfig& cfg) {
         for (auto& e : defaultHomeExcludes(homeDir())) o.excludes.push_back(e);
         o.excludeNames = defaultExcludeNames();
     }
+    // A folder the user asked for wins over a built-in skip that contains it (e.g. a root under /tmp).
+    // The user's own excludes always apply.
+    if (!cfg.roots.empty())
+        o.excludes.erase(std::remove_if(o.excludes.begin(), o.excludes.end(),
+                                        [&](const std::string& e) {
+                                            for (const std::string& r : cfg.roots)
+                                                if (isExcluded(r, {e})) return true;
+                                            return false;
+                                        }),
+                         o.excludes.end());
     for (auto& e : cfg.excludes) o.excludes.push_back(e);
     return o;
 }

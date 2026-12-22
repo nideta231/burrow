@@ -16,7 +16,7 @@ DEPS[arch]="pacman -Syu --noconfirm --needed base-devel tar cmake ninja sdl3 zli
 IMAGE[fedora]=fedora:42
 DEPS[fedora]="dnf install -y gcc-c++ cmake ninja-build SDL3-devel zlib-devel mesa-libGLES-devel mesa-dri-drivers xorg-x11-server-Xvfb"
 IMAGE[opensuse]=opensuse/tumbleweed:latest
-DEPS[opensuse]="zypper --non-interactive install gcc-c++ cmake ninja SDL3-devel zlib-devel Mesa-libGLESv2-devel Mesa-dri xvfb-run"
+DEPS[opensuse]="zypper --non-interactive install gcc-c++ cmake ninja SDL3-devel zlib-devel Mesa-libGLESv2-devel Mesa-libGLESv3-devel Mesa-dri xvfb-run"
 IMAGE[debian]=debian:trixie
 DEPS[debian]="apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y g++ cmake ninja-build libsdl3-dev zlib1g-dev libgles-dev libgl1-mesa-dri xvfb xauth"
 # Ubuntu 24.04 LTS has no SDL3 package: Burrow builds SDL3 itself (static) with -DBURROW_VENDOR_SDL=ON.
