@@ -42,7 +42,7 @@ jobs:
       - name: Unit tests
         run: ./build/burrow_tests
       - name: UI self-test (every screen, 3 sizes, 2 themes)
-        run: BURROW_SELFTEST=shots xvfb-run -a ./build/burrow
+        run: BURROW_SELFTEST=shots xvfb-run -a -s "-screen 0 1920x1200x24" ./build/burrow
       - uses: actions/upload-artifact@v4
         if: always()
         with:

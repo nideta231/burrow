@@ -19,6 +19,10 @@ namespace {
 
 // ---- system clipboard: file lists other file managers understand ----
 std::string gClipUris, gClipGnome, gClipKdeCut, gClipText;
+// True while the system clipboard still holds what Burrow put there. Pasting then uses the copy in
+// memory instead of asking the display server for our own selection (a round trip through X11/Wayland
+// that can stall for a second on slow machines).
+bool gClipOwned = false;
 const char* kMimes[] = {"text/uri-list", "x-special/gnome-copied-files", "application/x-kde-cutselection",
                         "text/plain;charset=utf-8", "text/plain"};
 
@@ -42,7 +46,7 @@ void publishClipboard(const std::vector<std::string>& paths, bool cut) {
         gClipText += (gClipText.empty() ? "" : "\n") + p;
     }
     gClipKdeCut = cut ? "1" : "0";
-    SDL_SetClipboardData(clipData, nullptr, nullptr, kMimes, 5);
+    gClipOwned = SDL_SetClipboardData(clipData, [](void*) { gClipOwned = false; }, nullptr, kMimes, 5);
 }
 
 // Files on the system clipboard (copied in Dolphin, Nautilus...). Returns false if none.
@@ -110,7 +114,7 @@ void paste(App& a, Pane& p) {
     }
     std::vector<std::string> paths;
     bool cut = false;
-    if (a.selftest || !readClipboard(paths, cut)) {
+    if (a.selftest || gClipOwned || !readClipboard(paths, cut)) {
         paths = a.clipboard;
         cut = a.clipboardCut;
     }

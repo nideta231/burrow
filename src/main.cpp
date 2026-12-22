@@ -200,6 +200,20 @@ int main(int argc, char** argv) {
             glBackendRender(ImGui::GetDrawData());
             SDL_GL_SwapWindow(boot.window);
             a.thumbs.trim();
+            if (const char* sf = SDL_getenv("BURROW_UI_STATE")) {
+                // Test hook (tests/e2e): what the window shows, so a failing step can say why.
+                if (FILE* f = std::fopen(sf, "w")) {
+                    app::Pane& p = a.pane();
+                    std::fprintf(f, "path=%s\nsearch=%d text=%s results=%zu\nselected=", p.path.c_str(), int(p.search.active),
+                                 p.search.text.c_str(), p.items.size());
+                    for (auto& x : p.selected) std::fprintf(f, "%s;", x.c_str());
+                    std::fprintf(f, "\nclipboard=%zu cut=%d jobs=%d undo=%zu\ntoasts=", a.clipboard.size(), int(a.clipboardCut),
+                                 int(a.jobs.anyActive()), a.undo.size());
+                    for (auto& t : a.toasts) std::fprintf(f, "%s | ", t.text.c_str());
+                    std::fprintf(f, "\n");
+                    std::fclose(f);
+                }
+            }
             if (SDL_getenv("BURROW_MEMLOG") && ImGui::GetFrameCount() % 60 == 3) std::fprintf(stderr, "mem frame %d: %zu KB\n", ImGui::GetFrameCount(), mallinfo2().uordblks / 1024);
             redraw = false;
             if (a.quit) break;

@@ -55,7 +55,7 @@ sudo cmake --install build  # /usr/local: binary, menu entry, icon, AppStream da
 
 ```sh
 ./build/burrow_tests
-BURROW_SELFTEST=/tmp/shots xvfb-run -a ./build/burrow            # renders every screen; look at the PNGs
+BURROW_SELFTEST=/tmp/shots xvfb-run -a -s "-screen 0 1920x1200x24" ./build/burrow            # renders every screen; look at the PNGs
 python3 tests/e2e/run_e2e.py build/burrow --shots /tmp/e2e         # real key presses (needs Xvfb + xdotool)
 scripts/distro-check.sh fedora ubuntu                              # optional: other distros in docker
 ```

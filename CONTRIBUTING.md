@@ -32,7 +32,7 @@ Where things live: [docs/architecture.md](docs/architecture.md) explains the thr
 
 1. `./build/burrow_tests` passes, and new logic in `src/index` or `src/fs` comes with a test in `tests/`.
 2. If you changed anything visible, run the self-test and look at the PNGs at all three sizes:
-   `BURROW_SELFTEST=/tmp/shots xvfb-run -a ./build/burrow`. Attach before/after screenshots to the PR.
+   `BURROW_SELFTEST=/tmp/shots xvfb-run -a -s "-screen 0 1920x1200x24" ./build/burrow`. Attach before/after screenshots to the PR.
 3. If you changed keyboard or mouse behaviour, run `python3 tests/e2e/run_e2e.py build/burrow` (and add a
    step for the new behaviour if you can).
 4. Builds with no new warnings (`-Wall -Wextra` is on by default).

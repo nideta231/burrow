@@ -40,7 +40,7 @@ for n in "${names[@]}"; do
     cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBURROW_VENDOR_SDL=${VENDOR[$n]:-OFF}
     cmake --build build
     ./build/burrow_tests | tail -1
-    BURROW_SELFTEST=/tmp/shots BURROW_SELFTEST_ONLY=desktop xvfb-run -a ./build/burrow | tail -1
+    BURROW_SELFTEST=/tmp/shots BURROW_SELFTEST_ONLY=desktop xvfb-run -a -s '-screen 0 1920x1200x24' ./build/burrow | tail -1
     ./build/burrow version
     ls -la build/burrow
   " >"$log" 2>&1

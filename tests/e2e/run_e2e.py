@@ -40,7 +40,7 @@ for rel, data in files.items():
 env = dict(os.environ)
 env.update(HOME=home, XDG_CONFIG_HOME=f"{home}/.config", XDG_DATA_HOME=f"{home}/.local/share",
            XDG_CACHE_HOME=f"{home}/.cache", XDG_RUNTIME_DIR=f"{root}/run", DISPLAY=":87",
-           BURROW_SIZE="1280x800", TERMINAL="true")
+           BURROW_SIZE="1280x800", TERMINAL="true", BURROW_UI_STATE=os.path.join(root, "ui-state.txt"))
 os.makedirs(env["XDG_RUNTIME_DIR"], mode=0o700)
 os.makedirs(f"{home}/.config/burrow")
 # A stand-in default app: "opening" a PDF or text file just records the path (no real viewer starts).
@@ -88,7 +88,17 @@ def shot(name):
     subprocess.run(["import", "-window", "root", os.path.join(SHOTS, f"{step_no[0]:02d}-{name}.png")], env=env)
 
 
+def ui_state():
+    try:
+        with open(env["BURROW_UI_STATE"]) as f:
+            return f.read().strip().replace("\n", " | ")
+    except OSError:
+        return "(no state file)"
+
+
 def check(name, ok, detail=""):
+    if not ok:
+        detail = (detail + "  " if detail else "") + "window: " + ui_state()
     results.append((name, ok, detail))
     print(("PASS " if ok else "FAIL ") + name + (f"  ({detail})" if detail else ""), flush=True)
 
