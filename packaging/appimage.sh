@@ -29,5 +29,5 @@ if [ ! -x "$TOOL" ]; then
 fi
 OUT="dist/Burrow-${VERSION}-${ARCH}.AppImage"
 ARCH=$ARCH "$TOOL" --appimage-extract-and-run build-appimage/AppDir "$OUT"
-sha256sum "$OUT" > "$OUT.sha256"
+(cd dist && sha256sum "$(basename "$OUT")" > "$(basename "$OUT").sha256")
 ls -la dist
