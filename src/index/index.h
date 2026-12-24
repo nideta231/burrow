@@ -71,6 +71,7 @@ struct Index {
     uint32_t add(std::string_view name, uint32_t parent, uint64_t size, uint32_t mtime, uint8_t flags);
     void kill(uint32_t id);  // marks one entry dead (not its children: see killTree)
     void killTree(uint32_t id);  // marks a folder and everything under it dead
+    void killTrees(const std::vector<uint32_t>& ids);  // the same for many folders, in one pass
 
     // "/home/nath/Documents/report.pdf". Roots carry their full path as their name.
     std::string path(uint32_t id) const;

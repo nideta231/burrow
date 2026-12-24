@@ -61,6 +61,13 @@ void parallelFor(size_t n, int threads, Fn fn) {
 
 int32_t scoreEntry(const Index& ix, uint32_t id, const std::vector<std::string>& words, uint32_t now) {
     std::string_view nm = ix.name(id);
+    thread_local std::string folded;
+    for (const std::string& w : words)
+        if (hasNonAscii(w)) {  // "ärger" must score against "Ärger.txt" too
+            foldInto(nm, folded);
+            nm = folded;
+            break;
+        }
     int32_t s = 0;
     for (const std::string& w : words) {
         if (w.empty()) continue;

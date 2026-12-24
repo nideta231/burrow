@@ -138,7 +138,7 @@ endif()
 if(BURROW_TESTS)
   enable_testing()
   add_executable(burrow_tests tests/test_main.cpp tests/index_tests.cpp tests/query_tests.cpp
-    tests/scanner_tests.cpp tests/fs_tests.cpp tests/du_tests.cpp)
+    tests/scanner_tests.cpp tests/fs_tests.cpp tests/du_tests.cpp tests/robustness_tests.cpp)
   target_link_libraries(burrow_tests PRIVATE burrow_index burrow_fs)
   add_test(NAME unit COMMAND burrow_tests)
 endif()

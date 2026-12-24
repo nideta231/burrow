@@ -179,7 +179,16 @@ void Engine::addWatch(const std::string& path, int depth) {
     int wd = inotify_add_watch(inotify_, path.c_str(),
                                IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO | IN_CLOSE_WRITE | IN_ONLYDIR);
     if (wd < 0) return;
-    watches_.emplace_back(wd, path);
+    // A folder that was renamed keeps its watch (same inode, same wd): only its path changes.
+    bool known = false;
+    for (Watch& w : watches_)
+        if (w.wd == wd) {
+            w.path = path;
+            w.depth = std::max(w.depth, depth);
+            known = true;
+            break;
+        }
+    if (!known) watches_.push_back({wd, path, depth});
     if (depth <= 0) return;
     std::shared_lock<std::shared_mutex> rl(mu_);
     uint32_t id = ix_.lookupDir(path);
@@ -206,13 +215,32 @@ void Engine::handleInotify() {
         if (n <= 0) break;
         for (char* p = buf; p < buf + n;) {
             auto* ev = reinterpret_cast<inotify_event*>(p);
-            for (auto& [wd, path] : watches_)
-                if (wd == ev->wd) {
-                    std::lock_guard<std::mutex> lk(wakeMu_);
-                    dirty_.insert(path);
+            p += sizeof(inotify_event) + ev->len;
+            if (ev->mask & IN_Q_OVERFLOW) {
+                // Events were dropped: re-check every watched folder.
+                std::lock_guard<std::mutex> lk(wakeMu_);
+                for (const Watch& w : watches_) dirty_.insert(w.path);
+                continue;
+            }
+            for (size_t k = 0; k < watches_.size(); ++k) {
+                Watch& w = watches_[k];
+                if (w.wd != ev->wd) continue;
+                if (ev->mask & IN_IGNORED) {  // the folder itself is gone; its parent's watch saw that
+                    watches_.erase(watches_.begin() + long(k));
                     break;
                 }
-            p += sizeof(inotify_event) + ev->len;
+                {
+                    std::lock_guard<std::mutex> lk(wakeMu_);
+                    dirty_.insert(w.path);
+                }
+                // A folder made or moved in here: watch it too (and fix the paths of a renamed one).
+                // Same rules as the startup watches: no dot-folders, no build/cache folders.
+                if ((ev->mask & IN_ISDIR) && (ev->mask & (IN_CREATE | IN_MOVED_TO)) && w.depth > 0 && ev->len > 0 &&
+                    ev->name[0] != '.' &&
+                    std::find(scan_.excludeNames.begin(), scan_.excludeNames.end(), ev->name) == scan_.excludeNames.end())
+                    newDirs_.emplace_back(w.path + "/" + ev->name, w.depth - 1);
+                break;
+            }
         }
     }
 }
@@ -270,6 +298,10 @@ void Engine::keeperLoop() {
                 p.resize(slash);  // not indexed yet: rescan the nearest indexed parent
             }
         }
+        // After the rescans above the index knows the new folders, so their subfolders can be watched too.
+        std::vector<std::pair<std::string, int>> fresh;
+        fresh.swap(newDirs_);
+        for (auto& [path, depth] : fresh) addWatch(path, depth);
         uint32_t now = nowSeconds();
         if (now - lastSweep_ >= uint32_t(cfg_.sweepSeconds)) {
             bool deep = now - lastDeep_ >= uint32_t(cfg_.deepSweepSeconds);

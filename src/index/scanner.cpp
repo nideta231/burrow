@@ -279,20 +279,24 @@ uint32_t rootOf(const Index& ix, uint32_t id) {
 }
 }  // namespace
 
-RescanStats rescanDir(Index& ix, uint32_t dir, const std::string& path, const ScanOptions& opt) {
+namespace {
+// One folder against the disk. `kids` are its live children; removed folders are marked dead
+// at once and queued in `toKill`, whose subtrees the caller removes in one pass (killTrees).
+RescanStats rescanOne(Index& ix, uint32_t dir, const std::string& path, const ScanOptions& opt,
+                      const std::vector<uint32_t>& kids, const std::vector<std::string>& rootPaths,
+                      std::vector<uint32_t>& toKill) {
     RescanStats st;
     if (ix.flags[dir] & kFlagSkip) return st;
     struct stat ds;
     if (lstat(path.c_str(), &ds) != 0 || !S_ISDIR(ds.st_mode)) {
         if (!(ix.flags[dir] & kFlagRoot)) {
-            ix.killTree(dir);
+            ix.kill(dir);
+            toKill.push_back(dir);
             st.removed++;
         }
         return st;
     }
     ix.mtime[dir] = uint32_t(ds.st_mtime);
-    std::vector<std::string> rootPaths;
-    for (uint32_t r : ix.roots()) rootPaths.emplace_back(ix.name(r));
     std::vector<Item> items;
     bool hidden = ix.flags[dir] & kFlagHidden;
     struct stat rs;
@@ -302,7 +306,8 @@ RescanStats rescanDir(Index& ix, uint32_t dir, const std::string& path, const Sc
 
     // Owned keys: ix.add() below can move the name arena, which would leave views dangling.
     std::unordered_map<std::string, uint32_t> have;
-    for (uint32_t c : ix.children(dir)) have.emplace(ix.name(c), c);
+    for (uint32_t c : kids)
+        if (!ix.isDead(c)) have.emplace(ix.name(c), c);
     std::vector<Job> newDirs;
     for (Item& it : items) {
         auto h = have.find(it.name);
@@ -318,7 +323,8 @@ RescanStats rescanDir(Index& ix, uint32_t dir, const std::string& path, const Sc
                 have.erase(h);
                 continue;
             }
-            ix.killTree(c);
+            ix.kill(c);
+            toKill.push_back(c);
             st.removed++;
             have.erase(h);
         }
@@ -332,7 +338,8 @@ RescanStats rescanDir(Index& ix, uint32_t dir, const std::string& path, const Sc
         }
     }
     for (auto& [name, c] : have) {
-        ix.killTree(c);
+        ix.kill(c);
+        toKill.push_back(c);
         st.removed++;
     }
     if (!newDirs.empty()) {
@@ -344,6 +351,26 @@ RescanStats rescanDir(Index& ix, uint32_t dir, const std::string& path, const Sc
         walk(ix, local, one, nullptr, std::move(newDirs), dev, rootPaths);
         st.added += ix.count() - before;
     }
+    return st;
+}
+
+std::vector<std::string> rootPaths(const Index& ix) {
+    std::vector<std::string> out;
+    for (uint32_t r : ix.roots()) out.emplace_back(ix.name(r));
+    return out;
+}
+
+bool underDead(const Index& ix, uint32_t id) {
+    for (uint32_t c = id; c != kNone; c = ix.parent[c])
+        if (ix.isDead(c)) return true;
+    return false;
+}
+}  // namespace
+
+RescanStats rescanDir(Index& ix, uint32_t dir, const std::string& path, const ScanOptions& opt) {
+    std::vector<uint32_t> toKill;
+    RescanStats st = rescanOne(ix, dir, path, opt, ix.children(dir), rootPaths(ix), toKill);
+    ix.killTrees(toKill);
     return st;
 }
 
@@ -391,14 +418,28 @@ RescanStats sweep(Index& ix, std::shared_mutex& mu, const ScanOptions& opt, bool
     changed.erase(std::unique(changed.begin(), changed.end(),
                               [](auto& a, auto& b) { return a.first == b.first; }),
                   changed.end());
+    if (changed.empty()) return total;
+    // The children of every changed folder in one pass over the index, and every removed
+    // subtree in one more: per-folder passes made a big checkout or unpack cost folders x entries.
+    std::vector<uint8_t> wanted(ix.count(), 0);
+    for (auto& [id, path] : changed) wanted[id] = 1;
+    std::unordered_map<uint32_t, std::vector<uint32_t>> kids;
+    kids.reserve(changed.size());
+    for (uint32_t i = 0; i < ix.count(); ++i)
+        if (ix.parent[i] != kNone && wanted[ix.parent[i]] && !ix.isDead(i)) kids[ix.parent[i]].push_back(i);
+    static const std::vector<uint32_t> kNoKids;
+    std::vector<uint32_t> toKill;
+    std::vector<std::string> roots = rootPaths(ix);  // once: roots() is a pass over the index too
     for (auto& [id, path] : changed) {
-        if (ix.isDead(id)) continue;
+        if (underDead(ix, id)) continue;  // its folder went away earlier in this sweep
         std::string p = path.empty() ? ix.path(id) : path;
-        RescanStats s = rescanDir(ix, id, p, opt);
+        auto k = kids.find(id);
+        RescanStats s = rescanOne(ix, id, p, opt, k == kids.end() ? kNoKids : k->second, roots, toKill);
         total.added += s.added;
         total.removed += s.removed;
         total.updated += s.updated;
     }
+    ix.killTrees(toKill);
     return total;
 }
 

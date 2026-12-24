@@ -106,7 +106,13 @@ private:
     std::atomic<bool> dirtySnapshot_{false};
     uint32_t lastSweep_ = 0, lastDeep_ = 0, snapshotTime_ = 0;
     int inotify_ = -1;
-    std::vector<std::pair<int, std::string>> watches_;
+    struct Watch {
+        int wd;
+        std::string path;
+        int depth;  // how many levels below it are watched too
+    };
+    std::vector<Watch> watches_;
+    std::vector<std::pair<std::string, int>> newDirs_;  // folders made or moved in: watch them next
 };
 
 }  // namespace burrow

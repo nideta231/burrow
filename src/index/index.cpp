@@ -1,5 +1,6 @@
 #include "index/index.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 
@@ -41,18 +42,27 @@ void Index::kill(uint32_t id) {
     }
 }
 
-void Index::killTree(uint32_t root) {
+void Index::killTree(uint32_t root) { killTrees({root}); }
+
+void Index::killTrees(const std::vector<uint32_t>& rootsToKill) {
     // Children always have larger ids than their folder (append-only), so one forward pass
-    // that marks every entry whose parent is already dead removes the whole subtree.
-    kill(root);
-    for (uint32_t i = root + 1; i < count(); ++i)
+    // that marks every entry whose parent is already dead removes every subtree at once.
+    if (rootsToKill.empty()) return;
+    uint32_t first = kNone;
+    for (uint32_t r : rootsToKill) {
+        kill(r);
+        first = std::min(first, r);
+    }
+    for (uint32_t i = first + 1; i < count(); ++i)
         if (!(flags[i] & kFlagDead) && parent[i] != kNone && (flags[parent[i]] & kFlagDead)) kill(i);
 }
 
 void Index::appendPath(uint32_t id, std::string& out) const {
-    uint32_t chain[256];
-    int n = 0;
-    for (uint32_t c = id; c != kNone && n < 256; c = parent[c]) chain[n++] = c;
+    // Any depth: a fixed-size chain cut deep paths off at the top.
+    thread_local std::vector<uint32_t> chain;
+    chain.clear();
+    for (uint32_t c = id; c != kNone; c = parent[c]) chain.push_back(c);
+    int n = int(chain.size());
     for (int i = n - 1; i >= 0; --i) {
         std::string_view nm = name(chain[i]);
         if (i != n - 1 && (out.empty() || out.back() != '/')) out.push_back('/');
@@ -235,8 +245,12 @@ bool Index::load(const std::string& file, std::string& err) {
     size_t n = in.nameOff.size();
     ok = ok && in.parent.size() == n && in.size.size() == n && in.mtime.size() == n && in.flags.size() == n &&
          (n == 0 || (!in.names.empty() && in.names.back() == '\0'));
+    // Every name must start after the previous one's NUL, or name() would compute a negative length.
+    ok = ok && (n == 0 || in.nameOff[0] == 0);
     for (size_t i = 0; ok && i < n; ++i)
-        ok = in.nameOff[i] < in.names.size() && (in.parent[i] == kNone || in.parent[i] < i);
+        ok = in.nameOff[i] < in.names.size() &&
+             (i == 0 || (in.nameOff[i] > in.nameOff[i - 1] && in.names[in.nameOff[i] - 1] == '\0')) &&
+             (in.parent[i] == kNone || in.parent[i] < i);
     if (!ok) {
         err = "snapshot is damaged or from another version";
         return false;
