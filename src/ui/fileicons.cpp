@@ -52,6 +52,19 @@ Icon kindGlyph(FileKind k) {
     return Icon::Draft;
 }
 
+namespace {
+// The symbol printed on a document sheet. Simpler than kindGlyph where the kind glyph repeats the
+// extension pill (picture_as_pdf spells "PDF") or turns into a blob at list size.
+Icon sheetGlyph(FileKind k) {
+    switch (k) {
+        case FileKind::Pdf: return Icon::Article;
+        case FileKind::Text: return Icon::Description;
+        case FileKind::Other: return Icon::Draft;
+        default: return kindGlyph(k);
+    }
+}
+}  // namespace
+
 Icon placeGlyph(const std::string& name, const std::string& path) {
     std::string n = name;
     for (char& c : n) c = char(std::tolower((unsigned char)c));
@@ -92,7 +105,7 @@ void drawFileIcon(ImDrawList* dl, float cx, float cy, float s, FileKind kind, co
         dl->AddLine(ImVec2(x0 + r, fy + 0.5f), ImVec2(x1 - r, fy + 0.5f), withAlpha(rgb(0xFFFFFF), 0.28f * a), std::max(1.0f, s * 0.02f));
         if (st.overlay != Icon::None && s >= D(28)) {
             float gs = s * 0.34f / gS;
-            icon(dl, st.overlay, cx, (fy + y1) * 0.5f + s * 0.01f, gs, withAlpha(p.dark ? rgb(0x2A1E10) : rgb(0xFFFFFF), 0.55f * a));
+            icon(dl, st.overlay, cx, (fy + y1) * 0.5f + s * 0.01f, gs, withAlpha(p.dark ? rgb(0x2A1E10) : rgb(0xFFFFFF), 0.55f * a), true);
         }
     } else if (tex) {
         float maxW = s * 0.96f, maxH = s * 0.86f;
@@ -109,52 +122,78 @@ void drawFileIcon(ImDrawList* dl, float cx, float cy, float s, FileKind kind, co
         dl->AddRect(ImVec2(x0, y0), ImVec2(x0 + w, y0 + h), withAlpha(rgb(0xFFFFFF), 0.10f), r);
     } else {
         ImU32 kc = withAlpha(kindColor(kind), a);
-        float w = s * 0.70f, h = s * 0.88f;
-        float x0 = cx - w * 0.5f, y0 = cy - h * 0.5f, x1 = x0 + w, y1 = y0 + h;
-        float fold = w * 0.30f;
-        float r = std::max(1.5f, s * 0.06f);
-        ImU32 sheet = withAlpha(p.dark ? rgb(0xE9ECF1) : rgb(0xFFFFFF), a);
-        ImU32 edge = withAlpha(p.dark ? rgb(0x000000, 0.0f) : rgb(0xC9CCD2), a);
-        // Sheet minus the folded corner.
-        dl->PathClear();
-        dl->PathLineTo(ImVec2(x0 + r, y0));
-        dl->PathLineTo(ImVec2(x1 - fold, y0));
-        dl->PathLineTo(ImVec2(x1, y0 + fold));
-        dl->PathLineTo(ImVec2(x1, y1 - r));
-        dl->PathArcToFast(ImVec2(x1 - r, y1 - r), r, 0, 3);
-        dl->PathArcToFast(ImVec2(x0 + r, y1 - r), r, 3, 6);
-        dl->PathArcToFast(ImVec2(x0 + r, y0 + r), r, 6, 9);
-        dl->PathFillConvex(sheet);
-        if (!p.dark) {
-            dl->PathLineTo(ImVec2(x0 + r, y0));
+        float w = s * 0.72f, h = s * 0.90f;
+        float x0 = std::floor(cx - w * 0.5f), y0 = std::floor(cy - h * 0.5f), x1 = x0 + w, y1 = y0 + h;
+        float fold = std::floor(w * 0.34f);
+        float r = std::max(1.5f, s * 0.08f);
+        bool big = s >= D(40);
+        auto sheetPath = [&]() {
+            dl->PathClear();
+            dl->PathArcToFast(ImVec2(x0 + r, y0 + r), r, 6, 9);
             dl->PathLineTo(ImVec2(x1 - fold, y0));
             dl->PathLineTo(ImVec2(x1, y0 + fold));
-            dl->PathLineTo(ImVec2(x1, y1 - r));
             dl->PathArcToFast(ImVec2(x1 - r, y1 - r), r, 0, 3);
             dl->PathArcToFast(ImVec2(x0 + r, y1 - r), r, 3, 6);
-            dl->PathArcToFast(ImVec2(x0 + r, y0 + r), r, 6, 9);
-            dl->PathStroke(edge, ImDrawFlags_Closed, 1.0f);
-        }
-        // Folded corner.
-        dl->AddTriangleFilled(ImVec2(x1 - fold, y0), ImVec2(x1 - fold, y0 + fold), ImVec2(x1, y0 + fold), mix(kc, sheet, 0.35f));
-        if (s >= D(40)) {
-            // Big: coloured band with the extension, plus the kind glyph above it.
-            float bandH = h * 0.26f;
-            float by0 = y1 - bandH - h * 0.12f;
-            dl->AddRectFilled(ImVec2(x0 - s * 0.06f, by0), ImVec2(x0 + w * 0.86f, by0 + bandH), kc, r * 0.8f);
+        };
+        if (big) {
+            // Paper sheet tinted with the type colour, a coloured folded corner, the type symbol
+            // and an extension pill.
+            ImU32 paper = p.dark ? mix(rgb(0xE6E9EE, a), kc, 0.06f) : mix(rgb(0xFFFFFF, a), kc, 0.04f);
+            ImU32 paperLow = mix(paper, rgb(0x000000, a), p.dark ? 0.07f : 0.04f);
+            // Soft drop shadow in the sheet's own shape (a plain rectangle showed under the cut corner).
+            float sh = std::max(1.0f, s * 0.025f);
+            for (int k = 2; k >= 1; --k) {
+                float o = sh * float(k);
+                dl->PathClear();
+                dl->PathArcToFast(ImVec2(x0 + r, y0 + r + o), r, 6, 9);
+                dl->PathLineTo(ImVec2(x1 - fold, y0 + o));
+                dl->PathLineTo(ImVec2(x1, y0 + fold + o));
+                dl->PathArcToFast(ImVec2(x1 - r, y1 - r + o), r, 0, 3);
+                dl->PathArcToFast(ImVec2(x0 + r, y1 - r + o), r, 3, 6);
+                dl->PathFillConvex(withAlpha(p.shadow, (p.dark ? 0.30f : 0.07f) * a));
+            }
+            sheetPath();
+            dl->PathFillConvex(paper);
+            (void)paperLow;
+            if (!p.dark) {
+                sheetPath();
+                dl->PathStroke(withAlpha(rgb(0xC9CED6), a), ImDrawFlags_Closed, std::max(1.0f, s * 0.012f));
+            }
+            // Folded corner: shadow under it, then the flap in the type colour.
+            dl->AddTriangleFilled(ImVec2(x1 - fold, y0 + fold), ImVec2(x1, y0 + fold), ImVec2(x1 - fold * 0.25f, y0 + fold * 1.22f),
+                                  withAlpha(rgb(0x000000), 0.10f * a));
+            dl->PathClear();
+            dl->PathLineTo(ImVec2(x1 - fold, y0));
+            dl->PathLineTo(ImVec2(x1, y0 + fold));
+            dl->PathLineTo(ImVec2(x1 - fold + r * 0.6f, y0 + fold));
+            dl->PathArcToFast(ImVec2(x1 - fold + r * 0.6f, y0 + fold - r * 0.6f), r * 0.6f, 3, 6);
+            dl->PathFillConvex(mix(kc, rgb(0xFFFFFF, a), 0.30f));
+            // Type symbol (filled glyph) in the upper part.
+            icon(dl, sheetGlyph(kind), cx, y0 + h * 0.42f, s * 0.38f / gS, kc, true);
+            // Extension pill near the bottom, inside the sheet.
             std::string label = ext.empty() ? std::string(burrow::fs::kindLabel(kind)) : ext;
             for (char& c : label) c = char(std::toupper((unsigned char)c));
-            if (label.size() > 5) label = label.substr(0, 5);
-            float fsz = std::min(bandH * 0.62f, s * 0.15f);
+            if (label.size() > 4) label = label.substr(0, 4);
+            float fsz = std::max(7.0f, s * 0.13f);
             ImVec2 ts = fontOf(Weight::Semi)->CalcTextSizeA(fsz, 1e9f, 0, label.c_str());
-            float tx = x0 - s * 0.06f + (w * 0.92f - ts.x) * 0.5f;
-            dl->AddText(fontOf(Weight::Semi), fsz, ImVec2(std::floor(tx), std::floor(by0 + (bandH - fsz) * 0.5f)),
+            float pw = std::min(w - s * 0.08f, ts.x + s * 0.12f), ph = fsz + s * 0.06f;
+            float px0 = std::floor(cx - pw * 0.5f), py0 = std::floor(y1 - h * 0.10f - ph);
+            dl->AddRectFilled(ImVec2(px0, py0), ImVec2(px0 + pw, py0 + ph), kc, ph * 0.3f);
+            dl->AddText(fontOf(Weight::Semi), fsz, ImVec2(std::floor(cx - ts.x * 0.5f), std::floor(py0 + (ph - fsz) * 0.5f)),
                         withAlpha(rgb(0xFFFFFF), a), label.c_str());
-            icon(dl, kindGlyph(kind), cx - w * 0.04f, y0 + h * 0.34f, s * 0.30f / gS, withAlpha(kc, 0.9f));
         } else {
-            // Small: a coloured glyph-free badge strip keeps rows calm.
-            float bh = std::max(2.0f, h * 0.22f);
-            dl->AddRectFilled(ImVec2(x0, y1 - bh - h * 0.14f), ImVec2(x1, y1 - h * 0.14f), kc);
+            // List sizes: a solid sheet in the type colour with a white symbol, so types tell apart
+            // at a glance (a white sheet with a thin colour strip all looked the same).
+            ImU32 body = kc;
+            sheetPath();
+            dl->PathFillConvex(body);
+            dl->PathClear();
+            dl->PathLineTo(ImVec2(x1 - fold, y0));
+            dl->PathLineTo(ImVec2(x1, y0 + fold));
+            dl->PathLineTo(ImVec2(x1 - fold, y0 + fold));
+            dl->PathFillConvex(mix(kc, rgb(0xFFFFFF, a), 0.45f));
+            if (s >= D(15))
+                icon(dl, sheetGlyph(kind), cx, y0 + h * 0.58f, s * 0.60f / gS, withAlpha(rgb(0xFFFFFF), 0.95f * a), true);
         }
     }
     if (st.link) {

@@ -153,6 +153,7 @@ void deleteSelectionForever(App& a, Pane& p, bool confirmed) {
     if (sel.empty()) return;
     if (!confirmed) {
         a.dlg.deleteOpen = true;
+        a.dlg.deleteDirect = false;
         a.dlg.deleteItems = sel;
         return;
     }
@@ -371,8 +372,10 @@ void undoLast(App& a) {
     if (!err.empty()) toast(a, "Undo was partial: " + err, "", nullptr, true);
     else toast(a, "Undone: " + u.label);
     for (auto& t : a.tabs)
-        for (auto& p : t.panes)
+        for (auto& p : t.panes) {
             if (!p.path.empty()) reload(a, p);
+            if (p.usage && done) p.usage->stale = true;  // files came back (or moved) behind the disk usage view's back
+        }
     a.trashCount = fsx::trashCount();
 }
 

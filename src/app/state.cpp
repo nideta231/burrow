@@ -353,6 +353,7 @@ void toggleSplit(App& a) {
 
 void navigate(App& a, Pane& p, const std::string& path0, bool record) {
     std::string path = path0 == kTrashUri ? path0 : fsx::normalizePath(path0, a.home);
+    p.usage.reset();  // going anywhere closes the disk usage view
     if (record && !p.path.empty() && p.path != path) {
         p.back.push_back(p.path);
         if (p.back.size() > 64) p.back.erase(p.back.begin());
@@ -505,6 +506,7 @@ void moveFocus(Pane& p, int delta, bool extend, int cols) {
 // ---- search ----
 
 void startSearch(App& a, Pane& p) {
+    p.usage.reset();
     if (!p.search.active) {
         p.search = SearchState();
         p.search.active = true;
@@ -714,6 +716,7 @@ void frame(App& a) {
             }
         if (j->kind == fsx::JobKind::Trash || j->kind == fsx::JobKind::Restore || j->kind == fsx::JobKind::Delete)
             a.trashCount = fsx::trashCount();
+        usageJobFinished(a, *j);
         a.jobs.forget(j->id);
     }
     // Toasts expire.

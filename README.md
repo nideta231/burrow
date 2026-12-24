@@ -59,6 +59,7 @@ How each number was measured, and what makes it worse (the NVIDIA driver adds ab
 - Inline rename that selects the name but not the extension; batch rename (find/replace or numbering)
 - Archives: extract here, compress to zip / tar.gz / tar.xz / tar.zst / 7z
 - Drives and USB sticks: usage bars, mount on click, safe eject (udisks2)
+- **Disk usage** (Ctrl+U, or right-click any folder or drive): a WinDirStat-style view with a size-sorted folder tree, space per file type, and a cushion treemap where every file is a block sized by its bytes. Click a block to find it in the tree, double-click to zoom in, filter the map by type, and move what you don't need to the Trash with Undo. `burrow du` prints the same in the terminal.
 - Open with (freedesktop apps and defaults), terminal here, properties with permissions
 - A clipboard that works with other file managers (`text/uri-list`, GNOME and KDE cut flags); drop files in from other apps
 - Keyboard first: type-ahead, a shortcut for every action (F1 lists them), mouse back/forward buttons
@@ -73,6 +74,9 @@ How each number was measured, and what makes it worse (the NVIDIA driver adds ab
   <tr>
     <td><img src="docs/media/menu-dark.png" alt="Context menu"></td>
     <td><img src="docs/media/settings-light.png" alt="Search index settings"></td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="docs/media/usage-dark.png" alt="Disk usage: size tree, file types and treemap"></td>
   </tr>
   <tr>
     <td><img src="docs/media/split-dark.png" alt="Split view"></td>
@@ -123,6 +127,7 @@ burrow                    # open the window (restores your tabs)
 burrow ~/Downloads        # open a folder
 burrow search invoice ext:pdf dm:year
 burrow grep "TODO" --in ~/Workspace ext:cpp
+burrow du ~/Downloads     # biggest folders, files and file types (no index needed)
 burrow status             # index size, memory, what is watched
 burrow bench              # measure scan + search speed on this machine
 ```

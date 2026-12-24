@@ -211,6 +211,16 @@ int main(int argc, char** argv) {
                                  int(a.jobs.anyActive()), a.undo.size());
                     for (auto& t : a.toasts) std::fprintf(f, "%s | ", t.text.c_str());
                     std::fprintf(f, "\n");
+                    if (p.usage) {
+                        const app::UsageView& u = *p.usage;
+                        bool done = u.scan && u.scan->done && u.scan->error.empty();
+                        const auto& t = u.scan->tree;
+                        auto at = [&](uint32_t n) { return done && n < t.nodes.size() ? t.path(n) : std::string(); };
+                        std::fprintf(f, "usage=%s done=%d size=%llu sel=%s zoom=%s type=%s menu=%d stale=%d\n", u.root.c_str(), int(done),
+                                     done ? (unsigned long long)t.nodes[0].size : 0ull, at(u.sel).c_str(), at(u.zoom).c_str(),
+                                     done && u.type >= 0 ? t.exts[size_t(u.type)].ext.c_str() : "",
+                                     int(ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)), int(u.stale));
+                    }
                     std::fclose(f);
                 }
             }

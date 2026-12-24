@@ -215,7 +215,11 @@ void drawToolbar(App& a, float x0, float y0, float x1) {
     // Right-hand controls, laid out from the right edge.
     float rx = x1 - D(10);
     rx -= D(32);
-    if (iconButton("more", rx, by + D(1), Icon::MoreVert, "Menu", false, true, 32, 20)) openMenu("main_menu");
+    float moreX1 = rx + D(32), moreY1 = by + D(34);
+    if (iconButton("more", rx, by + D(1), Icon::MoreVert, "Menu", false, true, 32, 20) || a.mainMenuReq) {
+        a.mainMenuReq = false;
+        openMenu("main_menu");
+    }
     if (!phone) {
         rx -= D(36);
         if (iconButton("preview", rx, by + D(1), Icon::RightPanelOpen, "Preview pane", a.settings.showPreview, true, 32, 20, "F11"))
@@ -245,6 +249,8 @@ void drawToolbar(App& a, float x0, float y0, float x1) {
     }
     hline(dl, x0, x1, y0 + h - D(1), c.borderSoft);
 
+    // Drops down from the ⋮ button (not from wherever the pointer was), right edges aligned.
+    ImGui::SetNextWindowPos(ImVec2(moreX1, moreY1 + D(4)), ImGuiCond_Appearing, ImVec2(1, 0));
     if (beginMenu("main_menu", 250)) {
         if (menuItem("New tab", Icon::Tab, "Ctrl+T")) newTab(a, p.path == kTrashUri ? a.home : p.path);
         if (menuItem("New folder", Icon::CreateNewFolder, "Ctrl+Shift+N", !p.search.active && p.path != kTrashUri)) startNewFolder(a, p, false);
@@ -269,10 +275,15 @@ void drawToolbar(App& a, float x0, float y0, float x1) {
                     applyView(a);
                 }
             menuSeparator();
-            if (menuItem("Descending", Icon::None, nullptr, true, false, a.settings.sortDesc)) {
-                a.settings.sortDesc = !a.settings.sortDesc;
+            if (menuItem("Ascending", Icon::None, nullptr, true, false, !a.settings.sortDesc)) {
+                a.settings.sortDesc = false;
                 applyView(a);
             }
+            if (menuItem("Descending", Icon::None, nullptr, true, false, a.settings.sortDesc)) {
+                a.settings.sortDesc = true;
+                applyView(a);
+            }
+            menuSeparator();
             if (menuItem("Folders first", Icon::None, nullptr, true, false, a.settings.foldersFirst)) {
                 a.settings.foldersFirst = !a.settings.foldersFirst;
                 applyView(a);
@@ -286,6 +297,10 @@ void drawToolbar(App& a, float x0, float y0, float x1) {
         if (!phone && menuItem("Sidebar", Icon::ViewSidebar, "F9", true, false, a.settings.showSidebar))
             a.settings.showSidebar = !a.settings.showSidebar;
         menuSeparator();
+        if (menuItem("Disk usage", Icon::PieChart, "Ctrl+U", p.path != kTrashUri, false, p.usage != nullptr)) {
+            if (p.usage) closeUsage(a, p);
+            else openUsage(a, p, p.path);
+        }
         if (menuItem("Open terminal here", Icon::Terminal, "F4")) openTerminalHere(a, p);
         if (menuItem("Undo", Icon::Undo, "Ctrl+Z", !a.undo.empty())) undoLast(a);
         menuSeparator();
@@ -322,7 +337,10 @@ void drawTabs(App& a, float x0, float y0, float x1) {
         rect(dl, x, y0 + D(5), x + tw - D(4), y0 + h, bg, 8, ImDrawFlags_RoundCornersTop);
         if (active) rect(dl, x + D(10), y0 + h - D(2), x + tw - D(14), y0 + h, c.accent, 1);
         drawFileIcon(dl, x + D(18), y0 + h * 0.5f + D(2), D(18), fsx::FileKind::Folder, "");
-        std::string label = a.tabs[i].pane().search.active ? "Search: " + a.tabs[i].pane().search.text : displayName(a, p.path);
+        Pane& tp = a.tabs[i].pane();
+        std::string label = tp.search.active ? "Search: " + tp.search.text
+                            : tp.usage      ? "Usage: " + displayName(a, tp.usage->root)
+                                            : displayName(a, p.path);
         textMid(dl, x + D(34), y0 + D(4), y0 + h, active ? c.text : c.text2, label, active ? Weight::Semi : Weight::Regular,
                 sz::small, tw - D(34) - D(30));
         tooltip(fsx::tildePath(p.path, a.home).c_str());
@@ -404,7 +422,12 @@ void drawStatus(App& a, float x0, float y0, float x1) {
     float h = statusH();
     hline(dl, x0, x1, y0, c.borderSoft);
     std::string left;
-    if (p.search.active) {
+    if (p.usage) {
+        const auto& u = *p.usage;
+        if (!u.scan->done) left = "Scanning…  " + fsx::formatCount(u.scan->files) + " files";
+        else if (u.scan->error.empty()) left = "Disk usage  ·  " + fsx::formatBytes(u.scan->tree.nodes[0].size) + " in " +
+                                               fsx::plural(u.scan->tree.nodes[0].files, "file", "files");
+    } else if (p.search.active) {
         if (p.search.waiting) left = "Searching…";
         else if (!p.search.text.empty() || p.search.kind || p.search.when)
             left = fsx::plural(p.search.total, "result", "results");
@@ -413,7 +436,7 @@ void drawStatus(App& a, float x0, float y0, float x1) {
         for (auto& it : p.items) (it.dir ? folders : files)++;
         left = fsx::plural(folders, "folder", "folders") + ", " + fsx::plural(files, "file", "files");
     }
-    auto sel = selectedItems(p);
+    auto sel = p.usage ? std::vector<const Item*>{} : selectedItems(p);
     if (!sel.empty()) {
         uint64_t bytes = 0;
         bool anyDir = false;
@@ -516,7 +539,7 @@ void drawToasts(App& a, float cx, float yBottom) {
         float vis = std::clamp(std::min(in, a.now > t.until ? out : 1.0f), 0.0f, 1.0f);
         float tw = textWidth(t.text, Weight::Regular, sz::body);
         float aw = t.action.empty() ? 0 : textWidth(t.action, Weight::Semi, sz::body) + D(28);
-        float w = std::min(tw + aw + D(48), a.W - D(24));
+        float w = std::min(tw + aw + D(56), a.W - D(24));  // icon 40 + text + 16 right pad (+ action)
         float h = D(44);
         float x0 = cx - w * 0.5f;
         float y0 = y - h + (1.0f - vis) * D(16);
@@ -598,7 +621,7 @@ void drawApp(App& a) {
         y += fh;
     }
     float bottom = a.H - statusH();
-    bool showPreview = a.settings.showPreview && a.layout == Layout::Desktop && !phone;
+    bool showPreview = a.settings.showPreview && a.layout == Layout::Desktop && !phone && !p.usage;  // the usage view needs the width
     float pvTarget = showPreview ? D(a.settings.previewWidth) : 0;
     float pvW = anim(ImHashStr("pvw"), pvTarget, 16.0f);
     float px1 = mx1 - pvW;
@@ -638,6 +661,7 @@ void drawApp(App& a) {
     drawDialogs(a);
     drawJobs(a, a.W, bottom);
     drawToasts(a, (mx0 + mx1) * 0.5f, bottom);
+    a.popupOpenAtEnd = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
     ImGui::End();
 }
 
@@ -672,7 +696,14 @@ bool handleShortcuts(App& a) {
         return true;
     }
     if (typing || modal) return false;
+    // ImGui closes an open menu on Esc before we get here: that Esc must not also act on the view behind it.
+    if (a.popupOpenAtEnd && key(ImGuiKey_Escape)) return true;
+    if (p.usage && usageShortcuts(a, p)) return true;
     if (key(ImGuiKey_F1)) a.dlg.helpOpen = true;
+    else if (ctrl && key(ImGuiKey_U)) {
+        if (p.usage) closeUsage(a, p);
+        else openUsage(a, p, p.path);
+    }
     else if (ctrl && key(ImGuiKey_Comma)) a.dlg.settingsOpen = true;
     else if (key(ImGuiKey_F2)) startRename(a, p);
     else if (key(ImGuiKey_F3)) toggleSplit(a);

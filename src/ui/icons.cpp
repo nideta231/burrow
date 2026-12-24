@@ -140,7 +140,17 @@ const uint32_t kCodepoints[] = {
     0xe627u,
     0xeb9bu,
     0xe65fu,
-    0xe87eu};
+    0xe87eu,
+    0xeff2u,
+    0xe8ffu,
+    0xe900u,
+    0xe5d7u,
+    0xe5d6u,
+    0xe72cu,
+    0xe97au,
+    0xe047u,
+    0xf586u,
+    0xf0dau};
 
 struct Utf8Table {
     char s[int(Icon::Count)][5];

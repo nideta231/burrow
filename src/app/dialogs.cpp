@@ -102,14 +102,18 @@ void deleteDialog(App& a) {
     if (!beginDialog("dlg_delete", "Delete forever?", 440, &d.deleteOpen, Icon::DeleteForever)) return;
     std::string what = d.deleteItems.size() == 1 ? "\"" + fsx::baseName(d.deleteItems[0]) + "\"" : fsx::plural(d.deleteItems.size(), "item", "items");
     para(what + " will be deleted right away. This can't be undone.");
-    if (a.pane().path != kTrashUri) para("Tip: Delete moves things to the Trash instead, where you can get them back.", pal().muted, sz::small);
+    if (a.pane().path != kTrashUri || d.deleteDirect) para("Tip: Delete moves things to the Trash instead, where you can get them back.", pal().muted, sz::small);
     int f = footer("Delete forever", ButtonKind::Danger);
     if (f == 1 || enterPressed()) {
-        deleteSelectionForever(a, a.pane(), true);
+        if (d.deleteDirect) a.jobs.start(fsx::JobKind::Delete, d.deleteItems, "");
+        else deleteSelectionForever(a, a.pane(), true);
         d.deleteOpen = false;
     }
     if (f == 2) d.deleteOpen = false;
-    if (!d.deleteOpen) closeCurrentDialog();
+    if (!d.deleteOpen) {
+        d.deleteDirect = false;
+        closeCurrentDialog();
+    }
     endDialog();
 }
 
@@ -656,11 +660,13 @@ void helpDialog(App& a) {
     static const K left[] = {{"Ctrl F", "Search everything"}, {"Ctrl L", "Type a path"}, {"Ctrl I", "Filter this folder"},
                              {"Alt ← / →", "Back / forward"}, {"Alt ↑, Backspace", "Up one folder"}, {"Alt Home", "Home"},
                              {"Ctrl T / W", "New / close tab"}, {"Ctrl Tab", "Next tab"}, {"F3", "Split view"},
-                             {"F9 / F11", "Sidebar / preview"}, {"Ctrl 1 2 3", "Details, icons, compact"}, {"Ctrl + / −", "Bigger / smaller"}};
+                             {"F9 / F11", "Sidebar / preview"}, {"Ctrl 1 2 3", "Details, icons, compact"}, {"Ctrl + / −", "Bigger / smaller"},
+                             {"Ctrl U", "Disk usage of this folder"}};
     static const K right[] = {{"Enter", "Open"}, {"F2", "Rename (several: batch)"}, {"Ctrl C / X / V", "Copy / cut / paste"},
                               {"Delete", "Move to Trash"}, {"Shift Delete", "Delete forever"}, {"Ctrl Z", "Undo"},
                               {"Ctrl Shift N", "New folder"}, {"Ctrl A", "Select all"}, {"Ctrl H", "Hidden files"},
-                              {"Ctrl D", "Bookmark folder"}, {"F4", "Terminal here"}, {"Alt Enter", "Properties"}};
+                              {"Ctrl D", "Bookmark folder"}, {"F4", "Terminal here"}, {"Alt Enter", "Properties"},
+                              {"Backspace", "Disk usage: zoom out"}};
     float x = cursorX(), y = cursorY(), w = contentW();
     float colW = (w - D(20)) * 0.5f;
     auto col = [&](const K* ks, size_t n, float cx) {
@@ -673,9 +679,9 @@ void helpDialog(App& a) {
             textMid(dl, cx + std::max(kw, D(120)) + D(10), ry, ry + D(22), p.text2, ks[i].what, Weight::Regular, sz::small, colW - D(130));
         }
     };
-    col(left, 12, x);
-    col(right, 12, x + colW + D(20));
-    advance(12 * D(28) + D(6));
+    col(left, 13, x);
+    col(right, 13, x + colW + D(20));
+    advance(13 * D(28) + D(6));
     para("Search tricks: ext:pdf  size:>100mb  dm:week  *.png  in:~/Work  a | b  !word  \"exact\"  content:\"text\"", p.muted, sz::small);
     endDialog();
 }

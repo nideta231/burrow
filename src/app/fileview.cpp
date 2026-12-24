@@ -417,6 +417,10 @@ void drawPane(App& a, Tab& t, int index, float x0, float y0, float x1, float y1)
             // Small path label on the inactive pane so you know where it points.
         }
     }
+    if (p.usage) {
+        drawUsage(a, t, index, x0, y0, x1, y1);
+        return;
+    }
     ViewMode vm = p.search.active ? ViewMode::Details : viewMode(a);
     if (p.path == kTrashUri && vm != ViewMode::Grid) vm = ViewMode::Details;
     // Filter bar (Ctrl+I): narrows the visible items by name.
@@ -843,6 +847,10 @@ void drawItemMenu(App& a) {
             std::string err;
             if (!fsx::openTerminal(sel[0]->path, err)) toast(a, err, "", nullptr, true);
         }
+        if (one && sel[0]->dir && sel[0]->trashIndex < 0 && menuItem("Analyze disk usage", Icon::PieChart)) {
+            std::string path = sel[0]->path;
+            openUsage(a, p, path);
+        }
         menuSeparator();
         if (menuItem("Move to Trash", Icon::Delete, "Del")) trashSelection(a, p);
         if (menuItem("Delete forever…", Icon::DeleteForever, "Shift+Del", true, true)) deleteSelectionForever(a, p, false);
@@ -872,6 +880,7 @@ void drawItemMenu(App& a) {
         }
         menuSeparator();
         if (menuItem("Open terminal here", Icon::Terminal, "F4")) openTerminalHere(a, p);
+        if (menuItem("Disk usage", Icon::PieChart, "Ctrl+U")) openUsage(a, p, p.path);
         if (menuItem("Copy path", Icon::Link)) copyPathToClipboard(a, p);
         if (menuItem(fsx::isBookmarked(p.path) ? "Remove bookmark" : "Bookmark this folder", Icon::BookmarkAdd, "Ctrl+D")) bookmarkToggle(a, p.path);
         if (menuItem("Properties", Icon::Info)) openProperties(a, {p.path});

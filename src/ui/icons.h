@@ -1,4 +1,5 @@
-// UI icons: Material Symbols Outlined (Apache-2.0), subset to these glyphs (assets/fonts/icon-list.txt).
+// UI icons: Material Symbols Rounded (Apache-2.0), outline + filled subsets of these glyphs
+// (assets/fonts/icon-list.txt, rebuilt with tools/make_icon_fonts.py).
 #pragma once
 #include <cstdint>
 
@@ -142,6 +143,16 @@ enum class Icon : uint16_t {
     RocketLaunch,
     AutoAwesome,
     Favorite,
+    DataUsage,
+    ZoomIn,
+    ZoomOut,
+    UnfoldMore,
+    UnfoldLess,
+    Category,
+    AccountTree,
+    Stop,
+    FolderData,
+    PieChart,
     Count
 };
 uint32_t iconCodepoint(Icon icon);

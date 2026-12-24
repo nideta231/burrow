@@ -32,6 +32,7 @@ files = {
     "Documents/plan.md": b"# Plan\nbudget review on friday\n",
     "Projects/app/src/main.cpp": b"int main() { return 0; }\n",
     "Downloads/photo.jpg": b"\xff\xd8\xff",
+    "Downloads/big.iso": b"\0" * 3_000_000,
 }
 for rel, data in files.items():
     with open(os.path.join(home, rel), "wb") as f:
@@ -179,11 +180,17 @@ try:
     check("Ctrl+Z restores", wait_for(lambda: os.path.exists(p("notes.txt"))))
 
     # Copy a file, open a folder with Enter, paste.
+    # (Each key waits for the window to catch up: the folder reloads after the undo, and type-ahead
+    # typed during a reload only lands once the listing is in.)
     typ("sum")
+    wait_for(lambda: "selected=" + p("summary.pdf") + ";" in open(env["BURROW_UI_STATE"]).read())
     key("ctrl+c")
+    wait_for(lambda: "clipboard=1 " in open(env["BURROW_UI_STATE"]).read())
     typ("Alpha")
+    wait_for(lambda: "selected=" + p("Alpha") + ";" in open(env["BURROW_UI_STATE"]).read())
     key("Return")
-    time.sleep(0.6)
+    wait_for(lambda: "path=" + p("Alpha") + "\n" in open(env["BURROW_UI_STATE"]).read())
+    time.sleep(0.3)
     key("ctrl+v")
     check("copy and paste", wait_for(lambda: os.path.exists(p("Alpha/summary.pdf"))))
     shot("pasted")
@@ -209,6 +216,53 @@ try:
     time.sleep(0.4)
     shot("search-closed")
     check("still running after search", app.poll() is None)
+
+    # Disk usage (Ctrl+U): keyboard through the size tree, Trash + Undo, rescan, map clicks, zoom, Back, Esc.
+    def usage_field(name):
+        st = open(env["BURROW_UI_STATE"]).read()
+        line = next((l for l in st.splitlines() if l.startswith("usage=")), "")
+        for part in line.split(" "):
+            if part.startswith(name + "="):
+                return part[len(name) + 1:]
+        return None
+
+    key("ctrl+u")
+    check("Ctrl+U opens disk usage", wait_for(lambda: usage_field("usage") == home and usage_field("done") == "1", 8))
+    check("usage counts the big file", int(usage_field("size") or 0) >= 3_000_000, str(usage_field("size")))
+    shot("usage")
+    key("Down")
+    check("Down selects the biggest folder", wait_for(lambda: usage_field("sel") == p("Downloads")), str(usage_field("sel")))
+    key("Right", "Down")
+    check("Right expands, Down goes in", wait_for(lambda: usage_field("sel") == p("Downloads/big.iso")), str(usage_field("sel")))
+    key("Delete")
+    check("Delete in usage moves to Trash", wait_for(lambda: not os.path.exists(p("Downloads/big.iso")) and any(n.startswith("big") for n in trash_files())))
+    check("usage drops the trashed file", wait_for(lambda: int(usage_field("size") or 0) < 3_000_000), str(usage_field("size")))
+    shot("usage-trashed")
+    time.sleep(0.6)
+    key("ctrl+z")
+    check("Ctrl+Z restores from usage", wait_for(lambda: os.path.exists(p("Downloads/big.iso"))))
+    check("usage marks itself stale after undo", wait_for(lambda: usage_field("stale") == "1"))
+    key("F5")
+    check("F5 rescans", wait_for(lambda: usage_field("stale") == "0" and int(usage_field("size") or 0) >= 3_000_000, 8), str(usage_field("size")))
+    xdo("mousemove", "700", "640")
+    xdo("click", "1")
+    check("click on the map selects", wait_for(lambda: usage_field("sel") == p("Downloads/big.iso")), str(usage_field("sel")))
+    xdo("click", "3")
+    check("right click on the map opens the menu", wait_for(lambda: usage_field("menu") == "1"))
+    shot("usage-menu")
+    key("Escape")
+    check("Esc closes only the menu", wait_for(lambda: usage_field("menu") == "0" and usage_field("usage") == home))
+    xdo("click", "--repeat", "2", "--delay", "80", "1")
+    check("double click zooms into the folder", wait_for(lambda: usage_field("zoom") == p("Downloads")), str(usage_field("zoom")))
+    shot("usage-zoomed")
+    key("BackSpace")
+    check("Backspace zooms out", wait_for(lambda: usage_field("zoom") == home), str(usage_field("zoom")))
+    key("BackSpace")
+    check("Backspace at the top closes disk usage", wait_for(lambda: usage_field("usage") is None))
+    key("ctrl+u")
+    wait_for(lambda: usage_field("done") == "1", 8)
+    key("Escape")
+    check("Esc closes disk usage", wait_for(lambda: usage_field("usage") is None))
 
     # Memory: window + index daemon.
     time.sleep(1.0)

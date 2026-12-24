@@ -6,6 +6,7 @@
 #include <sys/time.h>
 #include <unistd.h>
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -24,6 +25,7 @@
 #include "imgui_impl_sdl3.h"
 #include "imgui_internal.h"
 #include "ui/theme.h"
+#include "ui/widgets.h"
 
 namespace app {
 
@@ -136,6 +138,34 @@ void fakeSearch(App& a, const std::string& text, const std::vector<std::string>&
     }
 }
 
+// Guard for the squashed "Sort by" row: every menu row (plain or submenu) must be one full row
+// tall, be hit-testable over that whole height, and never overlap the next row in its menu.
+bool checkMenuRows(const std::vector<ui::MenuRowLog>& rows, const std::string& name) {
+    bool ok = !rows.empty(), sawSub = false, sawSubOpen = false;
+    float rh = ui::menuRowH();
+    for (size_t i = 0; i < rows.size(); ++i) {
+        const auto& r = rows[i];
+        if (r.label == "Sort by") sawSub = true;
+        if (r.label == "Name") sawSubOpen = true;
+        bool bad = std::fabs((r.y1 - r.y0) - rh) > 0.5f || r.hit0 > r.y0 + 1.0f || r.hit1 < r.y1 - 1.0f || r.next < r.y1 - 0.5f;
+        for (size_t j = i + 1; j < rows.size(); ++j)
+            if (rows[j].window == r.window) {
+                if (rows[j].y0 < r.y1 - 0.5f) bad = true;
+                break;
+            }
+        if (bad) {
+            std::printf("SELFTEST menu row \"%s\" in %s: drawn %.1f-%.1f hit %.1f-%.1f next %.1f\n", r.label.c_str(), name.c_str(),
+                        r.y0, r.y1, r.hit0, r.hit1, r.next);
+            ok = false;
+        }
+    }
+    if (!sawSub || !sawSubOpen) {
+        std::printf("SELFTEST %s: Sort by submenu not shown (rows=%zu)\n", name.c_str(), rows.size());
+        ok = false;
+    }
+    return ok;
+}
+
 }  // namespace
 
 int runSelftest(const char* outDir) {
@@ -172,6 +202,30 @@ int runSelftest(const char* outDir) {
         {"settings", [&](App& a) {
              a.dlg.settingsOpen = true;
              a.dlg.settingsTab = 2;
+         }},
+        {"mainmenu", [&](App& a) { a.mainMenuReq = true; }},
+        {"usage", [&](App& a) {
+             openUsage(a, a.pane(), home);
+             waitLoads(a);
+             auto& u = *a.pane().usage;
+             frame(a);
+             (void)u;
+         }},
+        {"usagetype", [&](App& a) {
+             openUsage(a, a.pane(), home);
+             waitLoads(a);
+             UsageView& u = *a.pane().usage;
+             const auto& t = u.scan->tree;
+             // Downloads open in the tree, the zip selected, zip type highlighted in the map.
+             uint32_t dl = t.find(home + "/Downloads"), zip = t.find(home + "/Downloads/holiday-photos.zip");
+             u.open.assign(t.nodes.size(), 0);
+             u.open[0] = 1;
+             if (dl != burrow::fs::kNoNode) u.open[dl] = 1;
+             u.sel = zip;
+             for (size_t i = 0; i < t.exts.size(); ++i)
+                 if (t.exts[i].ext == "zip") u.type = int(i);
+             u.rowsDirty = u.mapDirty = true;
+             u.tab = 1;
          }},
         {"rename", [&](App& a) {
              selectOnly(a.pane(), home + "/photo-0412.jpg");
@@ -218,6 +272,8 @@ int runSelftest(const char* outDir) {
                 a.drives = {d1, d2, d3};
                 a.trashCount = 3;
                 bool menuStep = std::strcmp(st.name, "menu") == 0;
+                bool mainMenuStep = std::strcmp(st.name, "mainmenu") == 0;
+                std::vector<ui::MenuRowLog> rows;
                 bool phoneSize = sz.w < 600;
                 ImVec2 mouse = menuStep ? (phoneSize ? ImVec2(200, 547) : ImVec2(float(fbW) * 0.32f, 430)) : ImVec2(-1e5f, -1e5f);
                 ui::gS = sz.scale;
@@ -239,7 +295,24 @@ int runSelftest(const char* outDir) {
                     io.DeltaTime = 0.05f;
                     ImGui::NewFrame();
                     if (menuStep && k == 2) a.pendingMenu = "item";
+                    if (mainMenuStep) {
+                        // Open the main menu, then rest the pointer on "Sort by" so its submenu shows.
+                        ImGuiContext& gc = *ImGui::GetCurrentContext();
+                        if (k >= 4 && !gc.OpenPopupStack.empty() && gc.OpenPopupStack[0].Window) {
+                            ImGuiWindow* mw = gc.OpenPopupStack[0].Window;
+                            float sp = ImGui::GetStyle().ItemSpacing.y, rh = ui::menuRowH();
+                            float rowY = mw->Pos.y + ui::D(5) + 3 * (rh + sp) + ui::D(9) + sp + (phoneSize ? rh + sp : 0) + rh * 0.5f;
+                            mouse = ImVec2(mw->Pos.x + ui::D(80), rowY);
+                            io.AddMousePosEvent(mouse.x, mouse.y);
+                            // Phones expand the submenu in place on a tap (no hover there).
+                            if (phoneSize && k == 6) io.AddMouseButtonEvent(0, true);
+                            if (phoneSize && k == 7) io.AddMouseButtonEvent(0, false);
+                        }
+                        rows.clear();
+                        ui::setMenuRowLog(k == 39 ? &rows : nullptr);
+                    }
                     drawApp(a);
+                    ui::setMenuRowLog(nullptr);
                     ImGui::Render();
                     burrow::gl.BindFramebuffer(GL_FRAMEBUFFER, fbo);
                     burrow::gl.Viewport(0, 0, fbW, fbH);
@@ -262,6 +335,7 @@ int runSelftest(const char* outDir) {
                 }
                 std::string out = std::string(outDir) + "/" + name + ".png";
                 bool ok = nonBg > 2000 && burrow::writePng(out, fbW, fbH, flip.data());
+                if (mainMenuStep) ok &= checkMenuRows(rows, name);
                 std::printf("SELFTEST %s %s (%zu drawn px)\n", ok ? "PASS" : "FAIL", name.c_str(), nonBg);
                 failures += ok ? 0 : 1;
                 ++shots;

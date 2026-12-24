@@ -62,7 +62,7 @@ bool iconButton(const char* id, float x, float y, Icon ic, const char* tip, bool
     if (active || h > 0.01f) dl->AddRectFilled(ImVec2(x, y), ImVec2(x + D(boxDp), y + D(boxDp)), bg, r);
     ImU32 col = !enabled ? p.faint : active ? p.accentText : mix(p.text2, p.text, h);
     float press = held ? 0.92f : 1.0f;
-    icon(dl, ic, x + D(boxDp) * 0.5f, y + D(boxDp) * 0.5f, iconDp * press, col);
+    icon(dl, ic, x + D(boxDp) * 0.5f, y + D(boxDp) * 0.5f, iconDp * press, col, active);
     if (enabled) handCursor();
     tooltip(tip, shortcut);
     ImGui::PopID();
@@ -149,7 +149,7 @@ bool chip(const char* id, float x, float y, const char* label, bool active, Icon
     dl->AddRect(ImVec2(x, y), ImVec2(x + w, y + D(hDp)), mix(p.border, withAlpha(p.accent, 0.5f), a), D(hDp) * 0.5f);
     float tx = x + D(11);
     if (ic != Icon::None) {
-        icon(dl, ic, tx + D(7), y + D(hDp) * 0.5f, 16, fg);
+        icon(dl, ic, tx + D(7), y + D(hDp) * 0.5f, 16, fg, active);
         tx += D(20);
     }
     textMid(dl, tx, y, y + D(hDp), fg, label, active ? Weight::Semi : Weight::Regular, sz::small);
@@ -247,10 +247,10 @@ bool segmented(const char* id, float x, float y, const std::vector<std::string>&
         if (hasIcon && hasLabel) {
             float lw = textWidth(labels[i], Weight::Semi, sz::small);
             float sx = cx + (ws[i] - lw - D(20)) * 0.5f;
-            icon(dl, icons[i], sx + D(8), y + D(hDp) * 0.5f, 16, fg);
+            icon(dl, icons[i], sx + D(8), y + D(hDp) * 0.5f, 16, fg, int(i) == sel);
             textMid(dl, sx + D(20), y, y + D(hDp), fg, labels[i], Weight::Semi, sz::small);
         } else if (hasIcon) {
-            icon(dl, icons[i], ix, y + D(hDp) * 0.5f, 18, fg);
+            icon(dl, icons[i], ix, y + D(hDp) * 0.5f, 18, fg, int(i) == sel);
         } else if (hasLabel) {
             float lw = textWidth(labels[i], Weight::Semi, sz::small);
             textMid(dl, cx + (ws[i] - lw) * 0.5f, y, y + D(hDp), fg, labels[i], Weight::Semi, sz::small);
@@ -375,12 +375,15 @@ bool beginMenu(const char* id, float minW) {
     ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, D(10));
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
     ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 1.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, D(6));
     ImGui::PushStyleColor(ImGuiCol_PopupBg, p.raised);
     ImGui::PushStyleColor(ImGuiCol_Border, p.border);
-    ImGui::SetNextWindowSizeConstraints(ImVec2(D(minW), 0), ImVec2(D(420), D(640)));
+    // Never taller than the window: a menu that does not fit scrolls (thin bar) instead of running off-screen.
+    float maxH = ImGui::GetIO().DisplaySize.y - D(16);
+    ImGui::SetNextWindowSizeConstraints(ImVec2(D(minW), 0), ImVec2(D(420), maxH));
     bool open = ImGui::BeginPopup(id, ImGuiWindowFlags_NoMove);
     ImGui::PopStyleColor(2);
-    ImGui::PopStyleVar(5);
+    ImGui::PopStyleVar(6);
     if (open) {
         // Soft shadow behind the popup (drawn into the background list).
         ImVec2 a = ImGui::GetWindowPos(), b = ImVec2(a.x + ImGui::GetWindowWidth(), a.y + ImGui::GetWindowHeight());
@@ -389,15 +392,26 @@ bool beginMenu(const char* id, float minW) {
     return open;
 }
 
+namespace {
+std::vector<MenuRowLog>* gMenuLog = nullptr;
+void logRow(const char* label, float y0, float y1, ImGuiWindow* host) {
+    if (!gMenuLog) return;
+    gMenuLog->push_back({label, y0, y1, ImGui::GetItemRectMin().y, ImGui::GetItemRectMax().y, host->DC.CursorPos.y, host->ID});
+}
+}  // namespace
+
+void setMenuRowLog(std::vector<MenuRowLog>* log) { gMenuLog = log; }
+
 bool menuItem(const char* label, Icon ic, const char* shortcut, bool enabled, bool danger, bool checked) {
     const Palette& p = pal();
     float w = std::max(ImGui::GetContentRegionAvail().x, D(200));
-    float h = D(32);
+    float h = menuRowH();
     ImVec2 pos = ImGui::GetCursorScreenPos();
     ImGui::PushID(label);
     if (!enabled) ImGui::BeginDisabled();
     bool clicked = ImGui::InvisibleButton("##mi", ImVec2(w, h));
     bool hov = ImGui::IsItemHovered();
+    logRow(label, pos.y, pos.y + h, ImGui::GetCurrentWindow());
     if (!enabled) ImGui::EndDisabled();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     if (hov && enabled) dl->AddRectFilled(pos, ImVec2(pos.x + w, pos.y + h), danger ? p.dangerSoft : p.hover, D(6));
@@ -413,30 +427,93 @@ bool menuItem(const char* label, Icon ic, const char* shortcut, bool enabled, bo
     return clicked && enabled;
 }
 
+float menuRowH() { return D(32); }
+
+namespace {
+std::vector<bool> gSubInline;  // per open menuSub: drawn inline (phones) or as an ImGui child menu
+}
+
 bool menuSub(const char* label, Icon ic) {
     const Palette& p = pal();
+    ImGuiStyle& style = ImGui::GetStyle();
     ImVec2 pos = ImGui::GetCursorScreenPos();
     float w = std::max(ImGui::GetContentRegionAvail().x, D(200));
+    float h = menuRowH();
+    // Phones: no room for a menu beside the menu, so the row expands its items in place (accordion)
+    // instead of ImGui's child menu, which would overlap the parent and leave half-covered rows.
+    if (ImGui::GetIO().DisplaySize.x < D(700)) {
+        ImGui::PushID(label);
+        ImGuiID key = ImGui::GetID("##subopen");
+        ImGuiStorage* st = ImGui::GetStateStorage();
+        if (ImGui::IsWindowAppearing()) st->SetBool(key, false);  // every menu opens folded
+        bool open = st->GetBool(key, false);
+        bool clicked = ImGui::InvisibleButton("##sub", ImVec2(w, h));
+        bool hov = ImGui::IsItemHovered();
+        logRow(label, pos.y, pos.y + h, ImGui::GetCurrentWindow());
+        ImGui::PopID();
+        if (clicked) {
+            open = !open;
+            st->SetBool(key, open);
+        }
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        if (hov || open) dl->AddRectFilled(pos, ImVec2(pos.x + w, pos.y + h), p.hover, D(6));
+        if (ic != Icon::None) icon(dl, ic, pos.x + D(17), pos.y + h * 0.5f, 18, p.text2);
+        textMid(dl, pos.x + D(36), pos.y, pos.y + h, p.text, label);
+        icon(dl, open ? Icon::ExpandLess : Icon::ExpandMore, pos.x + w - D(16), pos.y + h * 0.5f, 18, p.muted);
+        handCursor();
+        if (open) {
+            gSubInline.push_back(true);
+            ImGui::Indent(D(14));
+        }
+        return open;
+    }
+    // ImGui's BeginMenu row is only one text line tall (a Selectable sized to the label), while our
+    // menuItem rows are 32 dp: left alone it squeezed into the row below it. Selectables extend their
+    // hit box by half the item spacing above and below, so spacing = row - label makes the hit box and
+    // the hover fill exactly one full row; the layout cursor is then put where a menuItem leaves it.
+    float labelH = ImGui::CalcTextSize(label).y;
+    float spacingY = style.ItemSpacing.y;
+    float extra = std::max(0.0f, h - labelH);
+    ImGui::SetCursorScreenPos(ImVec2(pos.x, pos.y + std::floor(extra * 0.5f)));
+    float backupRounding = style.MenuItemRounding;
+    style.MenuItemRounding = D(6);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(style.ItemSpacing.x, extra));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(D(5), D(5)));
     ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, D(10));
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 1.0f);
     ImGui::PushStyleColor(ImGuiCol_PopupBg, p.raised);
+    ImGui::PushStyleColor(ImGuiCol_Border, p.border);
     ImGui::PushStyleColor(ImGuiCol_Header, p.hover);
     ImGui::PushStyleColor(ImGuiCol_HeaderHovered, p.hover);
     ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(0, 0, 0, 0));
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0, (D(32) - ImGui::GetFontSize()) * 0.5f));
     bool open = ImGui::BeginMenu(label);
-    ImGui::PopStyleVar();
-    ImGui::PopStyleColor(4);
-    ImGui::PopStyleVar(2);
-    ImDrawList* dl = open ? ImGui::GetCurrentWindow()->ParentWindow->DrawList : ImGui::GetWindowDrawList();
-    float h = D(32);
+    ImVec2 hitMin = ImGui::GetItemRectMin(), hitMax = ImGui::GetItemRectMax();  // BeginMenu restores the row as last item
+    ImGui::PopStyleColor(5);
+    ImGui::PopStyleVar(4);
+    style.MenuItemRounding = backupRounding;
+    ImGuiWindow* host = open ? ImGui::GetCurrentWindow()->ParentWindow : ImGui::GetCurrentWindow();
+    if (open) {
+        ImVec2 a = ImGui::GetWindowPos(), b(a.x + ImGui::GetWindowWidth(), a.y + ImGui::GetWindowHeight());
+        shadow(ImGui::GetBackgroundDrawList(), a.x, a.y, b.x, b.y, 10, 14, 0.4f);
+        gSubInline.push_back(false);
+    }
+    host->DC.CursorPos = ImVec2(pos.x, pos.y + h + spacingY);
+    host->DC.CursorPosPrevLine = ImVec2(pos.x + w, pos.y);
+    host->DC.CursorMaxPos.y = std::max(host->DC.CursorMaxPos.y, pos.y + h);
+    if (gMenuLog) gMenuLog->push_back({label, pos.y, pos.y + h, hitMin.y, hitMax.y, host->DC.CursorPos.y, host->ID});
+    ImDrawList* dl = host->DrawList;
     if (ic != Icon::None) icon(dl, ic, pos.x + D(17), pos.y + h * 0.5f, 18, p.text2);
     textMid(dl, pos.x + D(36), pos.y, pos.y + h, p.text, label);
     icon(dl, Icon::ChevronRight, pos.x + w - D(16), pos.y + h * 0.5f, 18, p.muted);
     return open;
 }
 
-void menuSubEnd() { ImGui::EndMenu(); }
+void menuSubEnd() {
+    bool inl = !gSubInline.empty() && gSubInline.back();
+    if (!gSubInline.empty()) gSubInline.pop_back();
+    if (inl) ImGui::Unindent(D(14));
+    else ImGui::EndMenu();
+}
 
 void menuHeader(const char* label) {
     ImVec2 pos = ImGui::GetCursorScreenPos();

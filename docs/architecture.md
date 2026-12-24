@@ -100,11 +100,27 @@ It can also run from login through `burrow-index.service`, which sets a 200 MB `
   `Thumb::MTime`). Images decode in-process (stb_image, with size limits). Video and PDF go through
   `ffmpegthumbnailer`/`ffmpeg`/`pdftoppm`. Two worker threads, newest request first, and an LRU of 240 textures.
 
+## Disk usage (`src/fs/du.*`, `src/app/usage.cpp`)
+
+The WinDirStat idea inside a pane. Unlike the name index, this is a full walk of one folder tree, done when you
+ask for it: up to 8 threads share a queue of folders, each `fstatat`s its entries, and nodes are appended in one
+lock per folder. Hard links count once, other file systems are not entered (like `du -x`), and `/proc`, `/sys`,
+`/dev` and `/run` are always skipped. Because every child is stored after its parent, one backward pass rolls
+sizes, file counts and newest dates up to the folders; children are then sorted biggest first.
+
+Nodes are 40 bytes and names sit in 1 MB blocks, both in chunked storage so a scan never copies everything to grow:
+a home folder with 4.4 million files peaked at about 400 MB and is freed when the view closes.
+
+The treemap is the squarified layout (Bruls, Huizing, van Wijk 2000) with van Wijk and van de Wetering's cushion
+shading (each nesting level adds a parabolic ridge, so blocks read as groups), rendered on the CPU into one texture.
+Children smaller than a quarter pixel are merged into a "smaller items" block in their folder's colour.
+
 ## The window (`src/app`, `src/ui`)
 
 Dear ImGui in immediate mode, drawn with ImDrawList on top of ImGui's input and focus handling. The look comes
 from Burrow's own widgets: buttons, chips, segmented controls, menus, dialogs, toasts, and file icons drawn as
-vectors. There are no image assets except two fonts (Inter, and a 20 KB Material Symbols subset).
+vectors. There are no image assets except fonts: Inter, and two ~30 KB Material Symbols Rounded subsets (outline,
+plus filled for selected states), rebuilt from Google's variable font by `tools/make_icon_fonts.py`.
 
 - **Idle costs nothing:** the loop sleeps in `SDL_WaitEventTimeout` until input arrives, a worker thread wakes
   it, or a timer is due (a toast expiring, the search debounce). It draws continuously only while an animation runs.

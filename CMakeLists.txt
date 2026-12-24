@@ -37,7 +37,8 @@ set(FS_SOURCES
   src/fs/places.cpp
   src/fs/launch.cpp
   src/fs/archive.cpp
-  src/fs/fmt.cpp)
+  src/fs/fmt.cpp
+  src/fs/du.cpp)
 add_library(burrow_fs STATIC ${FS_SOURCES})
 target_include_directories(burrow_fs PUBLIC src PRIVATE third_party/stb)
 target_link_libraries(burrow_fs PUBLIC Threads::Threads)
@@ -88,7 +89,8 @@ if(BURROW_GUI)
   target_compile_options(imgui_gl PRIVATE -w)
   target_link_libraries(imgui_gl PRIVATE ${CMAKE_DL_LIBS})
 
-  # Fonts embedded into the binary (Inter: OFL-1.1, Material Symbols subset: Apache-2.0).
+  # Fonts embedded into the binary (Inter: OFL-1.1, Material Symbols Rounded subsets: Apache-2.0,
+  # rebuilt with tools/make_icon_fonts.py).
   function(embed_file in var out)
     file(READ ${in} hex HEX)
     string(LENGTH "${hex}" n)
@@ -99,7 +101,8 @@ if(BURROW_GUI)
   set(GEN ${CMAKE_BINARY_DIR}/gen)
   embed_file(${CMAKE_SOURCE_DIR}/assets/fonts/Inter-Regular.ttf kFontRegular ${GEN}/font_regular.h)
   embed_file(${CMAKE_SOURCE_DIR}/assets/fonts/Inter-SemiBold.ttf kFontSemiBold ${GEN}/font_semibold.h)
-  embed_file(${CMAKE_SOURCE_DIR}/assets/fonts/MaterialSymbolsOutlined-subset.ttf kFontIcon ${GEN}/font_icon.h)
+  embed_file(${CMAKE_SOURCE_DIR}/assets/fonts/MaterialSymbolsRounded-subset.ttf kFontIcon ${GEN}/font_icon.h)
+  embed_file(${CMAKE_SOURCE_DIR}/assets/fonts/MaterialSymbolsRounded-Filled-subset.ttf kFontIconFill ${GEN}/font_icon_fill.h)
 
   add_library(burrow_ui STATIC
     src/core/png.cpp
@@ -120,6 +123,7 @@ if(BURROW_GUI)
     src/app/dialogs.cpp
     src/app/actions.cpp
     src/app/preview.cpp
+    src/app/usage.cpp
     src/app/selftest.cpp)
   target_include_directories(burrow_ui PUBLIC src ${GEN} PRIVATE third_party/stb)
   target_link_libraries(burrow_ui PUBLIC burrow_index burrow_fs imgui imgui_gl_es imgui_gl ZLIB::ZLIB ${SDL_TARGET})
@@ -128,13 +132,13 @@ if(BURROW_GUI)
   target_link_libraries(burrow PRIVATE burrow_ui)
 else()
   add_executable(burrow src/cli_main.cpp src/cli.cpp)
-  target_link_libraries(burrow PRIVATE burrow_index)
+  target_link_libraries(burrow PRIVATE burrow_index burrow_fs)
 endif()
 
 if(BURROW_TESTS)
   enable_testing()
   add_executable(burrow_tests tests/test_main.cpp tests/index_tests.cpp tests/query_tests.cpp
-    tests/scanner_tests.cpp tests/fs_tests.cpp)
+    tests/scanner_tests.cpp tests/fs_tests.cpp tests/du_tests.cpp)
   target_link_libraries(burrow_tests PRIVATE burrow_index burrow_fs)
   add_test(NAME unit COMMAND burrow_tests)
 endif()

@@ -8,6 +8,7 @@
 #include <unordered_map>
 
 #include "font_icon.h"
+#include "font_icon_fill.h"
 #include "font_regular.h"
 #include "font_semibold.h"
 #include "imgui_internal.h"
@@ -21,6 +22,7 @@ Palette gPal;
 ImFont* gRegular = nullptr;
 ImFont* gSemi = nullptr;
 ImFont* gIcons = nullptr;
+ImFont* gIconsFill = nullptr;  // filled glyphs: selected / active states
 
 struct AnimSlot {
     float value;
@@ -179,6 +181,9 @@ void initFonts() {
     ImFontConfig ic2;
     ic2.FontDataOwnedByAtlas = false;
     gIcons = io.Fonts->AddFontFromMemoryTTF((void*)kFontIcon, int(kFontIcon_size), 16.0f, &ic2);
+    ImFontConfig ic3;
+    ic3.FontDataOwnedByAtlas = false;
+    gIconsFill = io.Fonts->AddFontFromMemoryTTF((void*)kFontIconFill, int(kFontIconFill_size), 16.0f, &ic3);
     io.FontDefault = gRegular;
 }
 
@@ -290,12 +295,13 @@ void textHighlighted(ImDrawList* dl, float x, float y, float maxW, ImU32 c, ImU3
     }
 }
 
-void icon(ImDrawList* dl, Icon ic, float cx, float cy, float sizeDp, ImU32 c) {
+void icon(ImDrawList* dl, Icon ic, float cx, float cy, float sizeDp, ImU32 c, bool filled) {
     if (ic == Icon::None) return;
     const char* g = iconUtf8(ic);
     float px = D(sizeDp);
-    ImVec2 sz = gIcons->CalcTextSizeA(px, 1e9f, 0, g);
-    dl->AddText(gIcons, px, ImVec2(std::floor(cx - sz.x * 0.5f), std::floor(cy - px * 0.5f)), c, g);
+    ImFont* f = filled && gIconsFill ? gIconsFill : gIcons;
+    ImVec2 sz = f->CalcTextSizeA(px, 1e9f, 0, g);
+    dl->AddText(f, px, ImVec2(std::floor(cx - sz.x * 0.5f + 0.5f), std::floor(cy - px * 0.5f + 0.5f)), c, g);
 }
 
 void rect(ImDrawList* dl, float x0, float y0, float x1, float y1, ImU32 c, float rDp, ImDrawFlags f) {

@@ -15,6 +15,7 @@
 #include "app/searcher.h"
 #include "app/settings.h"
 #include "fs/dir.h"
+#include "fs/du.h"
 #include "fs/launch.h"
 #include "fs/mime.h"
 #include "fs/ops.h"
@@ -66,8 +67,40 @@ struct SearchState {
     bool dirty = false;
 };
 
+// Disk usage view of a folder (WinDirStat style): size tree, file types and a cushion treemap.
+// Lives on a Pane and replaces its file list while open (src/app/usage.cpp).
+struct UsageView {
+    std::string root;
+    std::shared_ptr<burrow::fs::DuScan> scan;
+    bool oneFs = true;
+    uint32_t zoom = 0;                   // the treemap shows this folder
+    uint32_t sel = burrow::fs::kNoNode;  // selected in tree and map
+    uint32_t hover = burrow::fs::kNoNode;
+    uint32_t menuNode = burrow::fs::kNoNode;
+    std::vector<uint8_t> open;           // per node: expanded in the tree
+    std::vector<uint32_t> rows;          // visible tree rows
+    bool rowsDirty = true, scrollToSel = false;
+    int type = -1;                       // highlighted file type (index into tree.exts), -1 none
+    std::vector<uint32_t> extColor;      // per type: base colour 0xRRGGBB
+    // treemap image
+    unsigned tex = 0;
+    int texW = 0, texH = 0;
+    std::vector<burrow::fs::TreemapRect> rects;
+    bool mapDirty = true;
+    int wantW = 0, wantH = 0;
+    double sizeChangedAt = 0;
+    float split = 0.55f;                 // tree/map split (fraction of the height)
+    int tab = 0;                         // phone: 0 folders, 1 map, 2 types
+    bool stale = false;                  // files changed outside the removals we tracked
+    double pressAt = 0;                  // touch long press
+    bool openMenuReq = false;            // open the context menu for menuNode this frame
+    bool prepared = false;
+    ~UsageView();
+};
+
 struct Pane {
     std::string path;
+    std::shared_ptr<UsageView> usage;  // disk usage view open in this pane
     std::vector<std::string> back, forward;
     std::vector<Item> items;       // what is shown (sorted, hidden filtered)
     std::vector<burrow::fs::TrashItem> trash;
@@ -131,6 +164,7 @@ struct Dialogs {
     // delete forever
     bool deleteOpen = false;
     std::vector<std::string> deleteItems;
+    bool deleteDirect = false;     // deleteItems are paths to delete as listed (disk usage view)
     bool emptyTrashOpen = false;
     // properties
     bool propsOpen = false;
@@ -190,6 +224,8 @@ struct App {
     bool quit = false;
     bool touch = false;
     std::string pendingMenu;      // context menu to open this frame
+    bool mainMenuReq = false;     // open the toolbar menu this frame (self-test)
+    bool popupOpenAtEnd = false;  // a menu/dialog was open when the last frame ended
     std::string menuTarget;       // path the context menu is about ("" = empty space)
     int menuPane = 0;
     double now = 0;
@@ -253,6 +289,12 @@ void openProperties(App& a, const std::vector<std::string>& paths);
 void openWithDialog(App& a, const std::vector<std::string>& paths);
 void copyPathToClipboard(App& a, Pane& p);
 void bookmarkToggle(App& a, const std::string& path);
+
+// ---- disk usage ----
+void openUsage(App& a, Pane& p, const std::string& folder);  // scans the folder and shows the usage view
+void closeUsage(App& a, Pane& p);
+bool usageShortcuts(App& a, Pane& p);  // keys while the usage view is open; true = handled
+void usageJobFinished(App& a, const burrow::fs::Job& j);
 
 // ---- search ----
 void startSearch(App& a, Pane& p);

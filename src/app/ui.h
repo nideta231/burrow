@@ -9,6 +9,7 @@ void drawApp(App& a);                                                       // s
 void drawSidebar(App& a, float x0, float y0, float x1, float y1);           // sidebar.cpp
 void drawPane(App& a, Tab& t, int index, float x0, float y0, float x1, float y1);  // fileview.cpp
 void drawPreview(App& a, float x0, float y0, float x1, float y1);           // preview.cpp
+void drawUsage(App& a, Tab& t, int index, float x0, float y0, float x1, float y1);  // usage.cpp
 void drawDialogs(App& a);                                                   // dialogs.cpp
 void drawItemMenu(App& a);                                                  // fileview.cpp
 bool handleShortcuts(App& a);                                               // shell.cpp

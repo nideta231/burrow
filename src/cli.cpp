@@ -15,6 +15,7 @@
 #include <cstdlib>
 #include <unordered_map>
 
+#include "fs/du.h"
 #include "index/engine.h"
 #include "index/scanner.h"
 #include "index/search.h"
@@ -59,6 +60,7 @@ int usage() {
         "  burrow daemon [--foreground]    run the index service (normally started on demand)\n"
         "  burrow rebuild                  re-scan every drive\n"
         "  burrow stop                     stop the index service\n"
+        "  burrow du [folder] [--top N] [--all-drives]   what takes the space: biggest folders, files and types\n"
         "  burrow bench [--system] [--everything] [roots...]   scan + search benchmark\n"
         "  burrow version");
     return 0;
@@ -80,8 +82,71 @@ int searchHelp() {
 
 }  // namespace
 
+// `burrow du`: the disk usage view as text (same scanner as the window's Disk usage).
+int duCommand(int argc, char** argv) {
+    std::string root;
+    size_t top = 15;
+    fs::DuOptions o;
+    for (int i = 2; i < argc; ++i) {
+        std::string a = argv[i];
+        if (a == "--top" && i + 1 < argc) top = size_t(std::max(1, std::atoi(argv[++i])));
+        else if (a == "--all-drives") o.oneFileSystem = false;
+        else if (a == "-h" || a == "--help") return usage();
+        else root = a;
+    }
+    if (root.empty()) {
+        char buf[4096];
+        root = getcwd(buf, sizeof buf) ? buf : ".";
+    } else if (root[0] != '/') {
+        char buf[4096];
+        if (char* r = realpath(root.c_str(), buf)) root = r;
+    }
+    auto s = fs::DuScan::start(root, o);
+    s->wait();
+    if (!s->error.empty()) {
+        std::fprintf(stderr, "%s\n", s->error.c_str());
+        return 1;
+    }
+    const fs::DuTree& t = s->tree;
+    const fs::DuNode& r = t.nodes[0];
+    std::printf("%s  %s in %u files, %u folders (%.2f s)\n", t.rootPath.c_str(), humanBytes(r.size).c_str(), r.files, r.folders,
+                s->seconds);
+    if (t.errors) std::printf("  %u folders could not be read\n", t.errors);
+    auto bar = [](double f) {
+        std::string b;
+        int n = int(f * 20 + 0.5);
+        for (int i = 0; i < 20; ++i) b += i < n ? "\u2588" : "\u00b7";
+        return b;
+    };
+    std::puts("\nBiggest in this folder");
+    for (uint32_t k = 0; k < r.childCount && k < top; ++k) {
+        uint32_t c = t.child(0, k);
+        double f = r.size ? double(t.nodes[c].size) / double(r.size) : 0;
+        std::printf("  %10s  %s %5.1f%%  %s%s\n", humanBytes(t.nodes[c].size).c_str(), bar(f).c_str(), f * 100, t.name(c),
+                    t.nodes[c].dir ? "/" : "");
+    }
+    // Biggest single files anywhere below.
+    std::vector<uint32_t> files;
+    for (uint32_t i = 1; i < t.nodes.size(); ++i)
+        if (!t.nodes[i].dir) files.push_back(i);
+    size_t nf = std::min(top, files.size());
+    std::partial_sort(files.begin(), files.begin() + long(nf), files.end(),
+                      [&](uint32_t x, uint32_t y) { return t.nodes[x].size > t.nodes[y].size; });
+    std::puts("\nBiggest files");
+    for (size_t k = 0; k < nf; ++k) std::printf("  %10s  %s\n", humanBytes(t.nodes[files[k]].size).c_str(), t.path(files[k]).c_str());
+    std::puts("\nBy type");
+    for (size_t k = 0; k < t.exts.size() && k < top; ++k) {
+        const fs::DuExt& e = t.exts[k];
+        double f = r.size ? double(e.bytes) / double(r.size) : 0;
+        std::printf("  %10s  %5.1f%%  %-14s %u files\n", humanBytes(e.bytes).c_str(), f * 100,
+                    e.ext.empty() ? "(no extension)" : ("." + e.ext).c_str(), e.files);
+    }
+    return 0;
+}
+
 int runCli(int argc, char** argv) {
     std::string cmd = argc > 1 ? argv[1] : "";
+    if (cmd == "du") return duCommand(argc, argv);
     if (cmd == "help" || cmd == "--help" || cmd == "-h") {
         if (argc > 2 && std::string(argv[2]) == "search") return searchHelp();
         return usage();

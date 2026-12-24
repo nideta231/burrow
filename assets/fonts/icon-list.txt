@@ -135,3 +135,13 @@ sync e627
 rocket_launch eb9b
 auto_awesome e65f
 favorite e87e
+data_usage eff2
+zoom_in e8ff
+zoom_out e900
+unfold_more e5d7
+unfold_less e5d6
+category e72c
+account_tree e97a
+stop e047
+folder_data f586
+pie_chart f0da

@@ -54,8 +54,18 @@ void openMenu(const char* id);
 bool beginMenu(const char* id, float minWDp = 220);
 bool menuItem(const char* label, Icon ic = Icon::None, const char* shortcut = nullptr, bool enabled = true,
               bool danger = false, bool checked = false);
-bool menuSub(const char* label, Icon ic = Icon::None);  // a row that opens a nested menu (BeginMenu)
+bool menuSub(const char* label, Icon ic = Icon::None);  // a row that opens a nested menu (BeginMenu), same height as menuItem
+float menuRowH();  // height of one menuItem / menuSub row in px
 void menuSubEnd();
+// Layout log for the self-test: every menu row's drawn box and ImGui hit box (px), per frame.
+struct MenuRowLog {
+    std::string label;
+    float y0, y1;        // drawn row
+    float hit0, hit1;    // ImGui item rect (what the pointer hits)
+    float next;          // layout cursor after the row
+    ImGuiID window;
+};
+void setMenuRowLog(std::vector<MenuRowLog>* log);  // nullptr = off
 void menuHeader(const char* label);
 void menuSeparator();
 void endMenu();

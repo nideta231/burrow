@@ -60,7 +60,8 @@ void textMid(ImDrawList* dl, float x, float y0, float y1, ImU32 c, const std::st
 // Highlights the parts of `s` that match any of `words` (case-insensitive) in the accent colour.
 void textHighlighted(ImDrawList* dl, float x, float y, float maxW, ImU32 c, ImU32 hi, const std::string& s,
                      const std::vector<std::string>& words, Weight w = Weight::Regular, float sizeDp = sz::body);
-void icon(ImDrawList* dl, Icon ic, float cx, float cy, float sizeDp, ImU32 c);
+// Material Symbols glyph centred on (cx, cy). filled: the solid variant, for selected / active states.
+void icon(ImDrawList* dl, Icon ic, float cx, float cy, float sizeDp, ImU32 c, bool filled = false);
 
 // ---- shapes ----
 void rect(ImDrawList* dl, float x0, float y0, float x1, float y1, ImU32 c, float rDp = 0, ImDrawFlags f = 0);
