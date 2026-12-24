@@ -209,8 +209,8 @@ int main(int argc, char** argv) {
                     std::fprintf(f, "path=%s\nsearch=%d text=%s results=%zu\nselected=", p.path.c_str(), int(p.search.active),
                                  p.search.text.c_str(), p.items.size());
                     for (auto& x : p.selected) std::fprintf(f, "%s;", x.c_str());
-                    std::fprintf(f, "\nclipboard=%zu cut=%d jobs=%d undo=%zu\ntoasts=", a.clipboard.size(), int(a.clipboardCut),
-                                 int(a.jobs.anyActive()), a.undo.size());
+                    std::fprintf(f, "\nclipboard=%zu cut=%d jobs=%d undo=%zu namedlg=%d\ntoasts=", a.clipboard.size(),
+                                 int(a.clipboardCut), int(a.jobs.anyActive()), a.undo.size(), int(a.dlg.nameOpen));
                     for (auto& t : a.toasts) std::fprintf(f, "%s | ", t.text.c_str());
                     std::fprintf(f, "\n");
                     if (p.usage) {
