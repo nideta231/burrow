@@ -170,7 +170,12 @@ bool checkMenuRows(const std::vector<ui::MenuRowLog>& rows, const std::string& n
 
 int runSelftest(const char* outDir) {
     mkdir(outDir, 0755);
+    // Absolute: paths in the app (and the disk usage tree) are absolute; a relative "shots" broke lookups.
     std::string root = std::string(outDir) + "/demo-root";
+    if (root[0] != '/') {
+        char cwd[4096];
+        if (getcwd(cwd, sizeof cwd)) root = std::string(cwd) + "/" + root;
+    }
     std::string home = makeDemoHome(root);
     setenv("HOME", home.c_str(), 1);
     setenv("XDG_CONFIG_HOME", (home + "/.config").c_str(), 1);
@@ -207,13 +212,11 @@ int runSelftest(const char* outDir) {
         {"usage", [&](App& a) {
              openUsage(a, a.pane(), home);
              waitLoads(a);
-             auto& u = *a.pane().usage;
-             frame(a);
-             (void)u;
          }},
         {"usagetype", [&](App& a) {
              openUsage(a, a.pane(), home);
              waitLoads(a);
+             if (!a.pane().usage) return;  // the shot then fails the "drawn" check instead of crashing
              UsageView& u = *a.pane().usage;
              const auto& t = u.scan->tree;
              // Downloads open in the tree, the zip selected, zip type highlighted in the map.
