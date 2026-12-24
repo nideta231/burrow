@@ -1,7 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 (2026-12-25)
 
+- Search ignores case in non-ASCII names too: `ärger` finds `Ärger.txt`, `привет` finds `ПРИВЕТ.doc`
+  (Latin, Greek and Cyrillic; words, wildcards, `path:` and ranking)
+- Fixed: files more than 256 folders deep showed a cut-off path and dropped out of the index at the next sweep
+- Fixed: a damaged index snapshot with out-of-order name offsets could crash searches; it is now refused and rebuilt
+- Fixed: deleting thousands of folders froze searches for over a second in a big index (now about 2 ms), and a
+  sweep over many changed folders (a git checkout, an unpacked archive) took seconds (now about 20 ms)
+- Fixed: files added to a folder created or renamed after startup waited for the next sweep; such folders are now
+  watched live, deleted folders lose their watch, and an inotify queue overflow re-checks every watched folder
+- Benchmarks against plocate, with `scripts/bench-vs-plocate.py` to repeat them
 - Disk usage view (Ctrl+U, folder and drive menus): size tree with share bars, space per file type, cushion
   treemap with zoom and type filter, Trash / delete with Undo straight from the view; `burrow du` in the terminal
 - New icons: Material Symbols Rounded with filled variants for selected places, active buttons and chips;

@@ -41,6 +41,21 @@ Measured on that laptop (i5-10300H, NVMe, 967,868 files and folders in `/home` p
 How each number was measured, and what makes it worse (the NVIDIA driver adds about 40 MB to the window, for example):
 [docs/benchmarks.md](docs/benchmarks.md).
 
+Against `plocate` on a second machine (Ryzen 7 2700X, SATA SSD), same folder, nothing skipped, one script
+anyone can rerun (`scripts/bench-vs-plocate.py`):
+
+| 1.4 million files in `~/Workspace` | Burrow | plocate |
+|---|---:|---:|
+| Index, warm disk cache | **0.77 s** | 3.77 s |
+| Peak memory while indexing | **130 MB** | 204 MB |
+| Search `invoice` (common word) | **10 ms** | 23 ms |
+| Search `main.rs` (rare word) | 8.7 ms | **2.0 ms** |
+| Index size | 58 MB in RAM | **25 MB** on disk |
+
+plocate is still about **10× faster for a cold full index** of a whole home folder (6.6 s vs 65 s for 2.6 million
+entries), because Burrow reads every file's size and date and `updatedb` does not. Burrow pays that once and then
+only re-reads folders that changed. The full write-up, including where plocate wins, is in the benchmarks page.
+
 ## Features
 
 **Find**
@@ -89,6 +104,7 @@ How each number was measured, and what makes it worse (the NVIDIA driver adds ab
 **AppImage** (any distro, x86_64): download `Burrow-*.AppImage` from [Releases](https://github.com/nideta231/burrow/releases), then:
 
 ```sh
+sha256sum -c Burrow-*.AppImage.sha256        # optional: check the download (the .sha256 file is next to it)
 chmod +x Burrow-*.AppImage && ./Burrow-*.AppImage
 ```
 
@@ -164,7 +180,10 @@ Details and trade-offs: [docs/architecture.md](docs/architecture.md).
 
 Every claim in this README is checked by code in this repo:
 
-- `build/burrow_tests`: 30 unit tests covering the index, query language, scanner, Trash, copy/move with conflicts, archives and more.
+- `build/burrow_tests`: 41 unit tests covering the index, query language, scanner, Trash, copy/move with conflicts, archives,
+  disk usage and more, plus the edge cases that broke indexers before: non-ASCII names (`ärger` finds `Ärger.txt`),
+  folders 300 levels deep, damaged snapshots, deleting thousands of folders in a 400k-entry index, and live updates in
+  folders created or renamed after startup.
 - `BURROW_SELFTEST=<dir> burrow`: renders 7 screens × 3 window sizes × 2 themes off-screen. The screenshots above come from it.
 - `tests/e2e/run_e2e.py`: starts the real app on a private X server and presses real keys, then checks the files on disk.
   It covers new folder, rename, Esc to cancel, Trash and undo, copy/paste, opening with the default app, and search.
