@@ -73,7 +73,19 @@ def xdo(*args):
 
 def key(*keys):
     for k in keys:
-        xdo("key", "--clearmodifiers", k)
+        # Combos are sent as separate steps (modifiers down, key, modifiers up) with small gaps:
+        # `xdotool key ctrl+z` sends all four events within microseconds, and under load the window
+        # sometimes saw the letter without the modifier.
+        *mods, last = k.split("+")
+        for m in mods:
+            xdo("keydown", m)
+        if mods:
+            time.sleep(0.05)
+        xdo("key", "--delay", "60", last)
+        if mods:
+            time.sleep(0.05)
+        for m in reversed(mods):
+            xdo("keyup", m)
         time.sleep(0.25)
 
 
@@ -154,8 +166,13 @@ try:
     check("window started", app.poll() is None)
 
     # New folder: Ctrl+Shift+N, type the name, Enter submits (Enter in the last field).
-    key("ctrl+shift+n")
-    time.sleep(0.5)  # the dialog must be up before typing, or the letters go to type-ahead in the list
+    # The dialog must be up before typing, or the letters go to type-ahead in the list ("Alpha" + Enter
+    # would open Pictures). The very first key after focusing an Xvfb window is sometimes lost: retry.
+    for _ in range(3):
+        key("ctrl+shift+n")
+        if wait_for(lambda: "namedlg=1" in open(env["BURROW_UI_STATE"]).read(), 2.0):
+            break
+    time.sleep(0.2)
     key("ctrl+a")
     typ("Alpha")
     key("Return")
@@ -183,7 +200,9 @@ try:
     typ("not")
     key("Delete")
     check("Delete moves to Trash", wait_for(lambda: not os.path.exists(p("notes.txt")) and any(n.startswith("notes") for n in trash_files())))
-    time.sleep(0.6)  # the file is in the Trash a moment before the job reports done (and becomes undoable)
+    # The file is in the Trash a moment before the job reports done (and becomes undoable).
+    wait_for(lambda: "jobs=0 " in open(env["BURROW_UI_STATE"]).read() and 'Moved "notes' in open(env["BURROW_UI_STATE"]).read(), 8)
+    time.sleep(0.3)
     shot("trashed")
     key("ctrl+z")
     check("Ctrl+Z restores", wait_for(lambda: os.path.exists(p("notes.txt"))))
@@ -235,7 +254,10 @@ try:
                 return part[len(name) + 1:]
         return None
 
-    key("ctrl+u")
+    for _ in range(3):  # retried like Ctrl+Shift+N: opening twice is harmless, a lost key is not
+        key("ctrl+u")
+        if wait_for(lambda: usage_field("usage") == home, 2.0):
+            break
     check("Ctrl+U opens disk usage", wait_for(lambda: usage_field("usage") == home and usage_field("done") == "1", 8))
     check("usage counts the big file", int(usage_field("size") or 0) >= 3_000_000, str(usage_field("size")))
     shot("usage")
@@ -247,7 +269,9 @@ try:
     check("Delete in usage moves to Trash", wait_for(lambda: not os.path.exists(p("Downloads/big.iso")) and any(n.startswith("big") for n in trash_files())))
     check("usage drops the trashed file", wait_for(lambda: int(usage_field("size") or 0) < 3_000_000), str(usage_field("size")))
     shot("usage-trashed")
-    time.sleep(0.6)
+    # Undo becomes possible when the Trash job reports done; a key pressed before that is ignored.
+    wait_for(lambda: "jobs=0 " in open(env["BURROW_UI_STATE"]).read() and 'Moved "big.iso"' in open(env["BURROW_UI_STATE"]).read(), 8)
+    time.sleep(0.3)
     key("ctrl+z")
     check("Ctrl+Z restores from usage", wait_for(lambda: os.path.exists(p("Downloads/big.iso"))))
     check("usage marks itself stale after undo", wait_for(lambda: usage_field("stale") == "1"))
