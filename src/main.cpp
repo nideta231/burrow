@@ -202,7 +202,9 @@ int main(int argc, char** argv) {
             a.thumbs.trim();
             if (const char* sf = SDL_getenv("BURROW_UI_STATE")) {
                 // Test hook (tests/e2e): what the window shows, so a failing step can say why.
-                if (FILE* f = std::fopen(sf, "w")) {
+                // Written to a temp file and renamed, so a reader never sees a half-written state.
+                std::string tmp = std::string(sf) + ".tmp";
+                if (FILE* f = std::fopen(tmp.c_str(), "w")) {
                     app::Pane& p = a.pane();
                     std::fprintf(f, "path=%s\nsearch=%d text=%s results=%zu\nselected=", p.path.c_str(), int(p.search.active),
                                  p.search.text.c_str(), p.items.size());
@@ -222,6 +224,7 @@ int main(int argc, char** argv) {
                                      int(ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)), int(u.stale));
                     }
                     std::fclose(f);
+                    std::rename(tmp.c_str(), sf);
                 }
             }
             if (SDL_getenv("BURROW_MEMLOG") && ImGui::GetFrameCount() % 60 == 3) std::fprintf(stderr, "mem frame %d: %zu KB\n", ImGui::GetFrameCount(), mallinfo2().uordblks / 1024);
