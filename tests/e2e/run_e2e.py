@@ -134,19 +134,28 @@ def rss_kb(pid):
 
 
 try:
-    time.sleep(2.5)
-    wid = subprocess.run(["xdotool", "search", "--name", "^Burrow$"], env=env, capture_output=True, text=True).stdout.split()
+    # Wait for the window and its first listing (a slow CI runner can take several seconds).
+    wid = []
+    for _ in range(150):
+        wid = subprocess.run(["xdotool", "search", "--name", "^Burrow$"], env=env, capture_output=True, text=True).stdout.split()
+        if wid and "path=" + home + "\n" in (open(env["BURROW_UI_STATE"]).read() if os.path.exists(env["BURROW_UI_STATE"]) else ""):
+            break
+        time.sleep(0.1)
     if wid:
         xdo("windowmove", wid[0], "0", "0")  # no window manager on Xvfb
         time.sleep(0.3)
-    xdo("mousemove", "700", "600")
-    xdo("click", "1")  # focus the window (empty space below the files)
+        # Keyboard focus without a click: a click can land on a row (and a tap opens it at phone width).
+        xdo("windowfocus", "--sync", wid[0])
+    else:
+        xdo("mousemove", "700", "600")
+        xdo("click", "1")
     time.sleep(0.3)
     shot("start")
     check("window started", app.poll() is None)
 
     # New folder: Ctrl+Shift+N, type the name, Enter submits (Enter in the last field).
     key("ctrl+shift+n")
+    time.sleep(0.5)  # the dialog must be up before typing, or the letters go to type-ahead in the list
     key("ctrl+a")
     typ("Alpha")
     key("Return")
@@ -190,9 +199,9 @@ try:
     wait_for(lambda: "selected=" + p("Alpha") + ";" in open(env["BURROW_UI_STATE"]).read())
     key("Return")
     wait_for(lambda: "path=" + p("Alpha") + "\n" in open(env["BURROW_UI_STATE"]).read())
-    time.sleep(0.3)
+    time.sleep(0.8)  # let the new folder's listing settle before pasting into it
     key("ctrl+v")
-    check("copy and paste", wait_for(lambda: os.path.exists(p("Alpha/summary.pdf"))))
+    check("copy and paste", wait_for(lambda: os.path.exists(p("Alpha/summary.pdf")), 8.0))
     shot("pasted")
     key("BackSpace")  # up one folder (Alt+Up does the same; Backspace avoids Xvfb keymap differences in CI)
     check("Backspace goes up", wait_for(lambda: "path=" + home + "\n" in open(env["BURROW_UI_STATE"]).read()))
