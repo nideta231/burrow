@@ -2,6 +2,8 @@
 // in both themes, from a generated demo home folder, and writes PNGs (used for the README and
 // for layout checks in CI). Search results are injected (no daemon needed).
 #include <SDL3/SDL.h>
+#include <algorithm>
+#include <cctype>
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <unistd.h>
@@ -77,6 +79,9 @@ std::string makeDemoHome(const std::string& root) {
         int64_t age;
     } files[] = {
         {"Documents/Invoices/invoice-2026-11.pdf", 182000, 30 * D}, {"Documents/Invoices/invoice-2026-12.pdf", 176000, 2 * D},
+        {"Documents/Invoices/invoice-2026-10.pdf", 169000, 61 * D}, {"Documents/Invoices/invoice-2026-09.pdf", 174000, 92 * D},
+        {"Documents/Invoices/Invoice template.odt", 31000, 300 * D}, {"Downloads/invoice-acme-hosting.pdf", 88000, 6 * D},
+        {"Workspace/website/invoices.html", 5200, 25 * D},
         {"Documents/Taxes 2025.xlsx", 48000, 90 * D}, {"Documents/Lease agreement.docx", 92000, 200 * D},
         {"Documents/notes.md", 2400, 3600}, {"Downloads/burrow-0.1.0-x86_64.AppImage", 3900000, 7200},
         {"Downloads/holiday-photos.zip", 412000000, 5 * D}, {"Downloads/manual.pdf", 2300000, 12 * D},
@@ -89,7 +94,7 @@ std::string makeDemoHome(const std::string& root) {
         {"run.sh", 400, 70 * D}, {".bashrc", 3700, 100 * D},
     };
     for (auto& f : files) mkfile(h + "/" + f.p, f.sz, f.age);
-    for (const char* d : {"Desktop", "Documents", "Downloads", "Music", "Pictures", "Videos", "Workspace", "Games"})
+    for (const char* d : {"Documents/Invoices", "Desktop", "Documents", "Downloads", "Music", "Pictures", "Videos", "Workspace", "Games"})
         mkdirAged(h + "/" + d, 2 * D);
     std::ofstream ud(h + "/.config/user-dirs.dirs");
     mkfile(h + "/.config/burrow/x", 0, 0);
@@ -118,7 +123,7 @@ void fakeSearch(App& a, const std::string& text, const std::vector<std::string>&
     startSearch(a, p);
     p.search.text = text;
     p.search.dirty = false;
-    p.search.total = paths.size() * 37 + 4;
+    p.search.total = paths.size();
     p.search.ms = ms;
     p.search.words = {text};
     p.items.clear();
@@ -190,10 +195,25 @@ int runSelftest(const char* outDir) {
              selectOnly(a.pane(), home + "/Downloads/holiday-photos.zip");
          }},
         {"search", [&](App& a) {
-             fakeSearch(a, "invoice",
-                        {home + "/Documents/Invoices/invoice-2026-12.pdf", home + "/Documents/Invoices/invoice-2026-11.pdf",
-                         home + "/Documents/Invoices", home + "/Downloads/manual.pdf"},
-                        3.2);
+             // Every name in the demo home that really contains the word, newest first.
+             std::vector<std::pair<int64_t, std::string>> found;
+             std::function<void(const std::string&)> walk = [&](const std::string& dir) {
+                 fsx::Listing l;
+                 if (!fsx::listDir(dir, l)) return;
+                 for (auto& e : l.entries) {
+                     if (e.hidden || e.link) continue;
+                     std::string lower = e.name;
+                     for (char& c : lower) c = char(std::tolower((unsigned char)c));
+                     std::string path = dir + "/" + e.name;
+                     if (lower.find("invoice") != std::string::npos) found.emplace_back(e.mtime, path);
+                     if (e.dir) walk(path);
+                 }
+             };
+             walk(home);
+             std::sort(found.rbegin(), found.rend());
+             std::vector<std::string> paths;
+             for (auto& f : found) paths.push_back(f.second);
+             fakeSearch(a, "invoice", paths, 3.2);
          }},
         {"menu", [&](App& a) {
              selectOnly(a.pane(), home + "/presentation.pptx");
