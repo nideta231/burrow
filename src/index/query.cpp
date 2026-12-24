@@ -6,9 +6,54 @@
 
 namespace burrow {
 
-std::string fold(const std::string& s) {
-    std::string o(s);
-    for (char& c : o) c = foldc(c);
+namespace {
+// Lower case for the scripts whose capitals map by a fixed offset; anything else is unchanged.
+uint32_t lowerCp(uint32_t c) {
+    if (c >= 0xC0 && c <= 0xDE && c != 0xD7) return c + 0x20;               // À..Þ
+    if (c >= 0x100 && c <= 0x137) return c | 1;                             // Ā..ķ (pairs)
+    if (c >= 0x139 && c <= 0x148) return (c & 1) ? c + 1 : c;               // Ĺ..ň
+    if (c >= 0x14A && c <= 0x177) return c | 1;                             // Ŋ..ŷ
+    if (c == 0x178) return 0xFF;                                            // Ÿ
+    if (c == 0x179 || c == 0x17B || c == 0x17D) return c + 1;               // Ź Ż Ž
+    if (c >= 0x391 && c <= 0x3AB && c != 0x3A2) return c + 0x20;            // Α..Ϋ
+    if (c == 0x3C2) return 0x3C3;                                           // final ς = σ
+    if (c == 0x386) return 0x3AC;
+    if (c >= 0x388 && c <= 0x38A) return c + 0x25;
+    if (c == 0x38C) return 0x3CC;
+    if (c == 0x38E || c == 0x38F) return c + 0x3F;
+    if (c >= 0x400 && c <= 0x40F) return c + 0x50;                          // Ѐ..Џ
+    if (c >= 0x410 && c <= 0x42F) return c + 0x20;                          // А..Я
+    if (c >= 0x460 && c <= 0x481) return c | 1;                             // Ѡ..ҁ (pairs)
+    if (c >= 0x48A && c <= 0x4BF) return c | 1;                             // Ҋ..ҿ (pairs)
+    return c;
+}
+}  // namespace
+
+void foldInto(std::string_view s, std::string& o) {
+    o.resize(s.size());
+    size_t i = 0;
+    for (; i < s.size(); ++i) {
+        unsigned char c = (unsigned char)s[i];
+        if (c < 0x80) {
+            o[i] = foldc(char(c));
+            continue;
+        }
+        // Two-byte sequences cover every letter lowerCp() changes (U+0080..U+07FF).
+        if (c >= 0xC2 && c <= 0xDF && i + 1 < s.size() && ((unsigned char)s[i + 1] & 0xC0) == 0x80) {
+            uint32_t cp = ((c & 0x1Fu) << 6) | ((unsigned char)s[i + 1] & 0x3Fu);
+            uint32_t lc = lowerCp(cp);
+            o[i] = char(0xC0 | (lc >> 6));
+            o[i + 1] = char(0x80 | (lc & 0x3F));
+            ++i;
+            continue;
+        }
+        o[i] = char(c);
+    }
+}
+
+std::string fold(std::string_view s) {
+    std::string o;
+    foldInto(s, o);
     return o;
 }
 
@@ -16,6 +61,12 @@ bool containsFolded(std::string_view h, const std::string& n) {
     size_t m = n.size();
     if (m == 0) return true;
     if (h.size() < m) return false;
+    if (hasNonAscii(n)) {
+        // A non-ASCII word ("ärger"): fold the name the same way, then compare bytes.
+        thread_local std::string buf;
+        foldInto(h, buf);
+        return buf.find(n) != std::string::npos;
+    }
     const char f = n[0];
     const char fu = (f >= 'a' && f <= 'z') ? char(f - 32) : f;
     const char* p = h.data();
@@ -32,6 +83,7 @@ bool containsFolded(std::string_view h, const std::string& n) {
 bool containsExact(std::string_view h, const std::string& n) { return h.find(n) != std::string_view::npos; }
 
 bool wildcardMatch(std::string_view s, const std::string& p, bool cs) {
+    if (!cs && hasNonAscii(p)) return wildcardMatch(fold(s), fold(p), true);
     size_t si = 0, pi = 0, star = std::string::npos, mark = 0;
     auto eq = [&](char a, char b) { return cs ? a == b : foldc(a) == foldc(b); };
     while (si < s.size()) {

@@ -61,9 +61,17 @@ bool parseSizeValue(const std::string& s, int64_t& bytes);
 bool parseDateRange(const std::string& s, int64_t now, int64_t& lo, int64_t& hi);
 const char* kindOfExtension(const std::string& extLower);  // "pic", "video", ... or nullptr
 
-// ASCII case folding (UTF-8 bytes >= 0x80 compare exactly).
+// ASCII case folding of one byte (the fast path for ASCII search words).
 inline char foldc(char c) { return (c >= 'A' && c <= 'Z') ? char(c + 32) : c; }
-std::string fold(const std::string& s);
+// Lower-cases ASCII plus the Latin-1, Latin Extended-A, Greek and Cyrillic capitals in UTF-8
+// ("ÄRGER" -> "ärger", "ПРИВЕТ" -> "привет"). Each folded letter keeps its byte length.
+std::string fold(std::string_view s);
+void foldInto(std::string_view s, std::string& out);
+inline bool hasNonAscii(std::string_view s) {
+    for (char c : s)
+        if ((unsigned char)c >= 0x80) return true;
+    return false;
+}
 bool containsFolded(std::string_view hay, const std::string& needleFolded);
 bool containsExact(std::string_view hay, const std::string& needle);
 bool wildcardMatch(std::string_view name, const std::string& pattern, bool caseSensitive);
