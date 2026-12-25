@@ -175,7 +175,7 @@ float headerH(const App& a) { return D(narrow(a) ? 52 : 58); }
 
 // Long press on touch = right click (opens the menu once per press).
 bool longPress(App& a, UsageView& u) {
-    if (!a.touch || !ImGui::IsItemActive()) return false;
+    if (!touchInput(a) || !ImGui::IsItemActive()) return false;
     ImGuiIO& io = ImGui::GetIO();
     if (ImGui::IsMouseDragPastThreshold(0, D(8))) return false;
     if (io.MouseDownDuration[0] > 0.5f && u.pressAt != io.MouseClickedTime[0]) {
@@ -469,7 +469,7 @@ void drawTree(App& a, Pane& p, UsageView& u, float x0, float y0, float x1, float
         if (hov && !phone && name.size() > 0 && textWidth(name) > nameMax) tooltip(name.c_str());
         ImGui::PopID();
     }
-    if (a.touch && ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && ImGui::IsMouseDragging(0))
+    if (touchInput(a) && ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && ImGui::IsMouseDragging(0))
         ImGui::SetScrollY(scroll - io.MouseDelta.y);
     ImGui::EndChild();
 }
@@ -564,7 +564,7 @@ void drawTypes(App& a, UsageView& u, float x0, float y0, float x1, float y1) {
         ImGui::PopID();
     }
     ImGuiIO& io = ImGui::GetIO();
-    if (a.touch && ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && ImGui::IsMouseDragging(0))
+    if (touchInput(a) && ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && ImGui::IsMouseDragging(0))
         ImGui::SetScrollY(scroll - io.MouseDelta.y);
     ImGui::EndChild();
 }

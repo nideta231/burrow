@@ -2,6 +2,7 @@
 // undo, toasts and dialogs. Drawing lives in shell/fileview/sidebar/preview/dialogs.cpp.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -223,6 +224,8 @@ struct App {
     bool searchFocusReq = false;
     bool quit = false;
     bool touch = false;
+    bool crumbCut = false;        // the address bar had to shorten the current folder name this frame
+    std::map<std::string, std::array<float, 4>> rowRects;  // self-test only: drawn row of each path (x0, y0, x1, y1)
     std::string pendingMenu;      // context menu to open this frame
     bool mainMenuReq = false;     // open the toolbar menu this frame (self-test)
     bool popupOpenAtEnd = false;  // a menu/dialog was open when the last frame ended

@@ -171,6 +171,26 @@ bool checkMenuRows(const std::vector<ui::MenuRowLog>& rows, const std::string& n
     return ok;
 }
 
+// Guard for settings rows: a description never runs under its control (the "Text size" hint used to sit
+// under the Small/Default/Large buttons on phones), and rows never overlap the next one.
+bool checkSettingsRows(const std::vector<SettingsRowLog>& rows, const std::string& name) {
+    bool ok = !rows.empty();
+    for (size_t i = 0; i < rows.size(); ++i) {
+        const auto& r = rows[i];
+        bool sideBySide = r.ctrlY0 < r.textBottom - 0.5f && r.ctrlY1 > r.rowTop + 0.5f;
+        bool bad = (sideBySide && r.textRight > r.ctrlX0 - 2.0f) || r.rowBottom < r.textBottom - 0.5f ||
+                   r.rowBottom < r.ctrlY1 - 0.5f || (i + 1 < rows.size() && rows[i + 1].rowTop < r.rowBottom - 0.5f);
+        if (bad) {
+            std::printf("SELFTEST settings row \"%s\" in %s: text right %.1f bottom %.1f, control %.1f,%.1f-%.1f,%.1f, row %.1f-%.1f\n",
+                        r.title.c_str(), name.c_str(), r.textRight, r.textBottom, r.ctrlX0, r.ctrlY0, r.ctrlX1, r.ctrlY1, r.rowTop,
+                        r.rowBottom);
+            ok = false;
+        }
+    }
+    if (rows.empty()) std::printf("SELFTEST %s: no settings rows logged\n", name.c_str());
+    return ok;
+}
+
 }  // namespace
 
 int runSelftest(const char* outDir) {
@@ -228,7 +248,16 @@ int runSelftest(const char* outDir) {
              a.dlg.settingsOpen = true;
              a.dlg.settingsTab = 2;
          }},
+        {"settings-look", [&](App& a) {
+             a.dlg.settingsOpen = true;
+             a.dlg.settingsTab = 0;
+         }},
+        {"settings-behaviour", [&](App& a) {
+             a.dlg.settingsOpen = true;
+             a.dlg.settingsTab = 1;
+         }},
         {"mainmenu", [&](App& a) { a.mainMenuReq = true; }},
+        {"longpress", [&](App&) {}},
         {"usage", [&](App& a) {
              openUsage(a, a.pane(), home);
              waitLoads(a);
@@ -259,7 +288,28 @@ int runSelftest(const char* outDir) {
         const char* tag;
         int w, h;
         float scale;
-    } sizes[] = {{"desktop", 1440, 900, 1.0f}, {"tablet", 900, 1200, 1.0f}, {"phone", 412, 892, 1.0f}};
+    };
+    std::vector<Size> sizes = {{"desktop", 1440, 900, 1.0f}, {"tablet", 900, 1200, 1.0f}, {"phone", 412, 892, 1.0f}};
+    // BURROW_SELFTEST_SIZES=1280x800,1920x1080,900x700: other window sizes (tagged "<w>x<h>") for audits.
+    static std::vector<std::string> sizeTags;
+    if (const char* list = SDL_getenv("BURROW_SELFTEST_SIZES")) {
+        sizes.clear();
+        sizeTags.clear();
+        std::string s = list;
+        for (size_t at = 0; at < s.size();) {
+            size_t end = s.find(',', at);
+            if (end == std::string::npos) end = s.size();
+            int w = 0, h = 0;
+            if (std::sscanf(s.substr(at, end - at).c_str(), "%dx%d", &w, &h) == 2 && w > 0 && h > 0)
+                sizeTags.push_back(std::to_string(w) + "x" + std::to_string(h));
+            at = end + 1;
+        }
+        for (auto& t : sizeTags) {
+            int w = 0, h = 0;
+            std::sscanf(t.c_str(), "%dx%d", &w, &h);
+            sizes.push_back({t.c_str(), w, h, 1.0f});
+        }
+    }
     const char* only = SDL_getenv("BURROW_SELFTEST_ONLY");
     int failures = 0, shots = 0;
     for (const char* theme : {"dark", "light"}) {
@@ -296,8 +346,14 @@ int runSelftest(const char* outDir) {
                 a.trashCount = 3;
                 bool menuStep = std::strcmp(st.name, "menu") == 0;
                 bool mainMenuStep = std::strcmp(st.name, "mainmenu") == 0;
+                bool longStep = std::strcmp(st.name, "longpress") == 0;
+                bool settingsStep = std::strncmp(st.name, "settings", 8) == 0;
+                std::vector<SettingsRowLog> setRows;
+                // Phones run in touch mode (a tap opens, so the long press must not); wider windows only see
+                // the touchscreen as the pointer source.
                 std::vector<ui::MenuRowLog> rows;
                 bool phoneSize = sz.w < 600;
+                if (longStep && phoneSize) a.touch = true;
                 ImVec2 mouse = menuStep ? (phoneSize ? ImVec2(200, 547) : ImVec2(float(fbW) * 0.32f, 430)) : ImVec2(-1e5f, -1e5f);
                 ui::gS = sz.scale;
                 ImGui::GetStyle().FontSizeBase = ui::D(ui::sz::body);
@@ -314,7 +370,16 @@ int runSelftest(const char* outDir) {
                     ImGui_ImplSDL3_NewFrame();
                     io.DisplaySize = ImVec2(float(fbW), float(fbH));
                     io.DisplayFramebufferScale = ImVec2(1, 1);
+                    if (longStep) {
+                        // Finger on the Documents row: down at frame 4, up at frame 26 (1.1 s later).
+                        auto rr = a.rowRects.find(home + "/Documents");
+                        if (k == 3 && rr != a.rowRects.end())
+                            mouse = ImVec2((rr->second[0] + rr->second[2]) * 0.5f, (rr->second[1] + rr->second[3]) * 0.5f);
+                        io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
+                    }
                     io.AddMousePosEvent(mouse.x, mouse.y);
+                    if (longStep && k == 4) io.AddMouseButtonEvent(0, true);
+                    if (longStep && k == 26) io.AddMouseButtonEvent(0, false);
                     io.DeltaTime = 0.05f;
                     ImGui::NewFrame();
                     if (menuStep && k == 2) a.pendingMenu = "item";
@@ -334,7 +399,12 @@ int runSelftest(const char* outDir) {
                         rows.clear();
                         ui::setMenuRowLog(k == 39 ? &rows : nullptr);
                     }
+                    if (settingsStep) {
+                        setRows.clear();
+                        setSettingsRowLog(k == 39 ? &setRows : nullptr);
+                    }
                     drawApp(a);
+                    setSettingsRowLog(nullptr);
                     ui::setMenuRowLog(nullptr);
                     ImGui::Render();
                     burrow::gl.BindFramebuffer(GL_FRAMEBUFFER, fbo);
@@ -359,6 +429,20 @@ int runSelftest(const char* outDir) {
                 std::string out = std::string(outDir) + "/" + name + ".png";
                 bool ok = nonBg > 2000 && burrow::writePng(out, fbW, fbH, flip.data());
                 if (mainMenuStep) ok &= checkMenuRows(rows, name);
+                if (settingsStep) ok &= checkSettingsRows(setRows, name);
+                if (a.crumbCut) {
+                    std::printf("SELFTEST %s: the address bar cut the current folder name\n", name.c_str());
+                    ok = false;
+                }
+                if (longStep) {
+                    bool menuOpen = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+                    bool stayed = a.pane().path == home;
+                    if (!menuOpen || a.menuTarget != home + "/Documents" || !stayed) {
+                        std::printf("SELFTEST %s: long press menu=%d target=%s stayed=%d\n", name.c_str(), int(menuOpen),
+                                    a.menuTarget.c_str(), int(stayed));
+                        ok = false;
+                    }
+                }
                 std::printf("SELFTEST %s %s (%zu drawn px)\n", ok ? "PASS" : "FAIL", name.c_str(), nonBg);
                 failures += ok ? 0 : 1;
                 ++shots;

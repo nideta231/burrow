@@ -20,5 +20,15 @@ void drawDragGhost(App& a);
 float toolbarH();
 float statusH();
 bool narrow(const App& a);  // phone-sized window: single pane, drawer sidebar, compact toolbar
+// Finger input: BURROW_TOUCH=1, or the last pointer event came from a touchscreen (long press = right
+// click, drag scrolls instead of starting a rubber band or a file drag).
+bool touchInput(const App& a);                                              // fileview.cpp
+
+// Self-test layout log of the settings dialog: one entry per row (dialogs.cpp).
+struct SettingsRowLog {
+    std::string title;
+    float textRight, textBottom, ctrlX0, ctrlY0, ctrlX1, ctrlY1, rowTop, rowBottom;
+};
+void setSettingsRowLog(std::vector<SettingsRowLog>* log);
 
 }  // namespace app

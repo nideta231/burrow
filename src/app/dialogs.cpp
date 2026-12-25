@@ -479,6 +479,8 @@ void writeIndexConf(const IndexConf& c) {
     o << "smart_excludes = " << (c.smart ? "true" : "false") << "\n";
 }
 
+std::vector<SettingsRowLog>* gSettingsRowLog = nullptr;
+
 void settingsDialog(App& a) {
     Dialogs& d = a.dlg;
     if (!syncOpen("dlg_settings", d.settingsOpen)) return;
@@ -492,29 +494,74 @@ void settingsDialog(App& a) {
     segmented("tabs", cursorX(), cursorY(), {"Appearance", "Behaviour", "Search index"}, {Icon::Palette, Icon::Tune, Icon::ManageSearch},
               d.settingsTab, 0, 32);
     advance(D(42));
-    auto label = [&](const char* t, const char* sub = nullptr) {
-        float y = cursorY();
-        text(dl, cursorX(), y + D(2), p.text, t, Weight::Regular, sz::body);
-        if (sub) textFit(dl, cursorX(), y + D(21), contentW() - D(60), p.muted, sub, Weight::Regular, sz::small);
-        return y;
+    // One settings row: title + optional description on the left, a control `ctrlWDp` wide on the right.
+    // Descriptions wrap (never "…"). When the text would be squeezed next to a wide control (phones),
+    // the control moves under the text instead.
+    struct Row {
+        float y = 0, textBottom = 0, textRight = 0, ctrlX = 0, ctrlY = 0;
+        bool stacked = false;
+        std::string title;
+    };
+    auto beginRow = [&](const char* t, const char* sub, float ctrlWDp, float ctrlOffDp) {
+        Row r;
+        r.title = t;
+        r.y = cursorY();
+        float x = cursorX(), cw = D(ctrlWDp);
+        float avail = contentW() - (ctrlWDp > 0 ? cw + D(12) : 0);
+        float titleW = textWidth(t, Weight::Regular, sz::body);
+        r.stacked = ctrlWDp > 0 && (avail < titleW + D(8) || (sub && wrapLines(sub, avail, Weight::Regular, sz::small).size() > 2));
+        if (r.stacked) avail = contentW();
+        text(dl, x, r.y + D(2), p.text, t, Weight::Regular, sz::body);
+        r.textRight = x + titleW;
+        r.textBottom = r.y + D(2) + lineHeight(sz::body);
+        if (sub) {
+            auto lines = wrapLines(sub, avail, Weight::Regular, sz::small);
+            textWrap(dl, x, r.y + D(21), avail, p.muted, sub, Weight::Regular, sz::small);
+            for (auto& l : lines) r.textRight = std::max(r.textRight, x + textWidth(l, Weight::Regular, sz::small));
+            r.textBottom = r.y + D(21) + float(lines.size()) * lineHeight(sz::small);
+        }
+        r.ctrlX = r.stacked ? x : x + contentW() - cw;
+        r.ctrlY = r.stacked ? r.textBottom + D(6) : r.y + D(ctrlOffDp);
+        return r;
+    };
+    // Moves below the row: at least `baseDp` (the one-line height), more for wrapped or stacked rows.
+    auto endRow = [&](const Row& r, float baseDp, float ctrlWDp, float ctrlHDp) {
+        float bottom = std::max({r.y + D(baseDp), r.textBottom + D(7), r.ctrlY + D(ctrlHDp) + D(r.stacked ? 12 : 0)});
+        if (gSettingsRowLog)
+            gSettingsRowLog->push_back({r.title, r.textRight, r.textBottom, r.ctrlX, r.ctrlY, r.ctrlX + D(ctrlWDp), r.ctrlY + D(ctrlHDp),
+                                        r.y, bottom});
+        advance(bottom - r.y);
     };
     auto toggleRow = [&](const char* id, const char* t, const char* sub, bool& v) {
-        float y = label(t, sub);
-        bool ch = toggle(id, cursorX() + contentW() - D(40), y + D(sub ? 8 : 0), v);
-        advance(D(sub ? 44 : 30));
+        Row r = beginRow(t, sub, 40, sub ? 8 : 0);
+        bool ch = toggle(id, r.ctrlX, r.ctrlY, v);
+        // The whole row is the switch's touch area (the 38x22 switch alone is too small to hit).
+        ImVec2 keep = ImGui::GetCursorScreenPos();
+        ImGui::SetCursorScreenPos(ImVec2(keep.x, r.y - D(4)));
+        ImGui::PushID(id);
+        if (ImGui::InvisibleButton("##row", ImVec2(r.ctrlX - keep.x - D(4), std::max(r.textBottom - r.y + D(8), D(40))))) {
+            v = !v;
+            ch = true;
+        }
+        handCursor();
+        ImGui::PopID();
+        ImGui::SetCursorScreenPos(keep);
+        endRow(r, sub ? 44 : 30, 40, 22);
         return ch;
     };
     bool themeChanged = false;
     if (d.settingsTab == 0) {
-        float y = label("Theme");
+        Row r = beginRow("Theme", nullptr, 246, -4);
         int mode = s.theme == "dark" ? 1 : s.theme == "light" ? 2 : 0;
-        if (segmented("theme", cursorX() + contentW() - D(246), y - D(4), {"System", "Dark", "Light"}, {}, mode, 80, 30)) {
+        if (segmented("theme", r.ctrlX, r.ctrlY, {"System", "Dark", "Light"}, {}, mode, 80, 30)) {
             s.theme = mode == 1 ? "dark" : mode == 2 ? "light" : "system";
             themeChanged = true;
         }
-        advance(D(40));
-        y = label("Accent colour");
-        float ax = cursorX() + contentW() - float(accents().size()) * D(32);
+        endRow(r, 40, 246, 30);
+        float accW = float(accents().size()) * D(32);
+        r = beginRow("Accent colour", nullptr, accW / gS, -4);
+        float y = r.ctrlY + D(4);
+        float ax = r.ctrlX;
         for (size_t i = 0; i < accents().size(); ++i) {
             const Accent& ac = accents()[i];
             float cx = ax + i * D(32) + D(14), cy = y + D(10);
@@ -530,14 +577,14 @@ void settingsDialog(App& a) {
             dl->AddCircleFilled(ImVec2(cx, cy), D(11), ac.color, 24);
             if (s.accent == ac.id) dl->AddCircle(ImVec2(cx, cy), D(14), p.text, 24, D(2));
         }
-        advance(D(34));
-        y = label("Text size", "Also Ctrl+Plus / Ctrl+Minus for icon size");
+        endRow(r, 34, accW / gS, 28);
+        r = beginRow("Text size", "Also Ctrl+Plus / Ctrl+Minus for icon size", 246, 2);
         int ts = s.textScale < 0.95f ? 0 : s.textScale > 1.05f ? 2 : 1;
-        if (segmented("textsize", cursorX() + contentW() - D(246), y + D(2), {"Small", "Default", "Large"}, {}, ts, 80, 30)) {
+        if (segmented("textsize", r.ctrlX, r.ctrlY, {"Small", "Default", "Large"}, {}, ts, 80, 30)) {
             s.textScale = ts == 0 ? 0.9f : ts == 2 ? 1.15f : 1.0f;
             themeChanged = true;
         }
-        advance(D(46));
+        endRow(r, 46, 246, 30);
         toggleRow("thumbs", "Thumbnails", "Pictures, videos and PDFs (shared with other file managers)", s.thumbnails);
         if (toggleRow("hidden", "Show hidden files", "Files and folders that start with a dot", s.showHidden)) applyView(a);
     } else if (d.settingsTab == 1) {
@@ -545,11 +592,11 @@ void settingsDialog(App& a) {
         if (toggleRow("ff", "Folders before files", nullptr, s.foldersFirst)) applyView(a);
         toggleRow("restore", "Reopen my tabs", "Start where you left off", s.restoreTabs);
         toggleRow("shh", "Hide dot-files in search", "Type hidden:yes or start with a dot to include them", s.searchHideHidden);
-        float y = label("Terminal", "Used by \"Open terminal here\" (F4); set $TERMINAL to change it");
         std::string term = fsx::terminalName();
         float tw = textWidth(term.empty() ? "none found" : term, Weight::Semi, sz::small);
-        text(dl, cursorX() + contentW() - tw, y + D(4), term.empty() ? p.danger : p.text2, term.empty() ? "none found" : term, Weight::Semi, sz::small);
-        advance(D(46));
+        Row r = beginRow("Terminal", "Used by \"Open terminal here\" (F4); set $TERMINAL to change it", tw / gS, 4);
+        text(dl, r.ctrlX, r.ctrlY, term.empty() ? p.danger : p.text2, term.empty() ? "none found" : term, Weight::Semi, sz::small);
+        endRow(r, 46, tw / gS, 16);
     } else {
         static IndexConf conf;
         static bool loaded = false;
@@ -699,5 +746,7 @@ void drawDialogs(App& a) {
     settingsDialog(a);
     helpDialog(a);
 }
+
+void setSettingsRowLog(std::vector<SettingsRowLog>* log) { gSettingsRowLog = log; }
 
 }  // namespace app

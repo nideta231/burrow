@@ -54,6 +54,11 @@ void text(ImDrawList* dl, float x, float y, ImU32 c, const std::string& s, Weigh
 bool textFit(ImDrawList* dl, float x, float y, float maxW, ImU32 c, const std::string& s,
              Weight w = Weight::Regular, float sizeDp = sz::body, bool middle = false);
 std::string elide(const std::string& s, float maxW, Weight w, float sizeDp, bool middle);
+// Splits `s` into lines no wider than maxW, at spaces (a word longer than a line is split by characters).
+std::vector<std::string> wrapLines(const std::string& s, float maxW, Weight w = Weight::Regular, float sizeDp = sz::body);
+// Draws wrapped text from (x, y); returns the number of lines (each lineHeight(sizeDp) tall).
+int textWrap(ImDrawList* dl, float x, float y, float maxW, ImU32 c, const std::string& s, Weight w = Weight::Regular,
+             float sizeDp = sz::body);
 // Vertically centred text in [y0, y1].
 void textMid(ImDrawList* dl, float x, float y0, float y1, ImU32 c, const std::string& s,
              Weight w = Weight::Regular, float sizeDp = sz::body, float maxW = 0);

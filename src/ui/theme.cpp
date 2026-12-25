@@ -247,6 +247,40 @@ std::string elide(const std::string& s, float maxW, Weight w, float sizeDp, bool
     return ell;
 }
 
+std::vector<std::string> wrapLines(const std::string& s, float maxW, Weight w, float sizeDp) {
+    std::vector<std::string> lines;
+    std::string cur;
+    size_t i = 0;
+    while (i < s.size()) {
+        size_t sp = s.find(' ', i);
+        std::string word = s.substr(i, sp == std::string::npos ? std::string::npos : sp - i);
+        i = sp == std::string::npos ? s.size() : sp + 1;
+        std::string cand = cur.empty() ? word : cur + " " + word;
+        if (textWidth(cand, w, sizeDp) <= maxW || cand == word) {
+            cur = cand;
+        } else {
+            lines.push_back(cur);
+            cur = word;
+        }
+        // A single word wider than the line: split it by characters.
+        while (maxW > 0 && textWidth(cur, w, sizeDp) > maxW && cur.size() > 1) {
+            size_t cut = cur.size();
+            while (cut > 1 && textWidth(cur.substr(0, cut), w, sizeDp) > maxW) cut = prevChar(cur, cut);
+            if (cut == 0) cut = nextChar(cur, 0);
+            lines.push_back(cur.substr(0, cut));
+            cur = cur.substr(cut);
+        }
+    }
+    if (!cur.empty() || lines.empty()) lines.push_back(cur);
+    return lines;
+}
+
+int textWrap(ImDrawList* dl, float x, float y, float maxW, ImU32 c, const std::string& s, Weight w, float sizeDp) {
+    std::vector<std::string> lines = wrapLines(s, maxW, w, sizeDp);
+    for (size_t k = 0; k < lines.size(); ++k) text(dl, x, y + float(k) * lineHeight(sizeDp), c, lines[k], w, sizeDp);
+    return int(lines.size());
+}
+
 bool textFit(ImDrawList* dl, float x, float y, float maxW, ImU32 c, const std::string& s, Weight w, float sizeDp,
              bool middle) {
     std::string e = elide(s, maxW, w, sizeDp, middle);

@@ -113,10 +113,26 @@ void clickItem(App& a, Pane& p, const Item& it, bool ctrl, bool shift) {
 
 struct RowHit {
     bool pressed = false, released = false, doubleClicked = false, rightClicked = false, middleClicked = false,
-         hovered = false, dragStart = false;
+         hovered = false, dragStart = false, longPressed = false;
 };
 
-RowHit rowButton(const char* id, float x, float y, float w, float h) {
+// Press time of the last long press, so its release does not also open the item.
+double gLongPressAt = -1;
+
+// Long press on touch = right click: fires once per press, after 0.5 s without moving.
+bool longPressNow(const App& a) {
+    if (!touchInput(a) || !ImGui::IsItemActive()) return false;
+    ImGuiIO& io = ImGui::GetIO();
+    if (ImGui::IsMouseDragPastThreshold(0, D(8))) return false;
+    if (io.MouseDownDuration[0] > 0.5f && gLongPressAt != io.MouseClickedTime[0]) {
+        gLongPressAt = io.MouseClickedTime[0];
+        return true;
+    }
+    if (io.MouseDownDuration[0] >= 0 && io.MouseDownDuration[0] < 0.5f) keepAnimating(nowSec() + 0.55);
+    return false;
+}
+
+RowHit rowButton(const App& a, const char* id, float x, float y, float w, float h) {
     RowHit r;
     ImGui::SetCursorScreenPos(ImVec2(x, y));
     ImGui::InvisibleButton(id, ImVec2(w, h), ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight |
@@ -128,13 +144,16 @@ RowHit rowButton(const char* id, float x, float y, float w, float h) {
     r.doubleClicked = r.hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
     r.released = ImGui::IsItemDeactivated() && !ImGui::IsMouseDragPastThreshold(ImGuiMouseButton_Left);
     r.dragStart = ImGui::IsItemActive() && ImGui::IsMouseDragPastThreshold(ImGuiMouseButton_Left, D(6));
+    r.longPressed = longPressNow(a);
+    // The finger lifting after a long press only ends it.
+    if (r.released && gLongPressAt == ImGui::GetIO().MouseClickedTime[0]) r.released = false;
     return r;
 }
 
 void handleRow(App& a, Pane& p, int pane, const Item& it, const RowHit& h) {
     ImGuiIO& io = ImGui::GetIO();
     static std::string pendingSelectOnly;
-    if (h.pressed || h.rightClicked || h.middleClicked) {
+    if (h.pressed || h.rightClicked || h.middleClicked || h.longPressed) {
         a.tab().active = pane;
         if (!p.renaming.empty() && p.renaming != it.path) commitRename(a, p);
     }
@@ -169,13 +188,13 @@ void handleRow(App& a, Pane& p, int pane, const Item& it, const RowHit& h) {
         openItem(a, p, copy, true);
         return;
     }
-    if (h.rightClicked) {
+    if (h.rightClicked || h.longPressed) {
         if (!p.selected.count(it.path)) selectOnly(p, it.path);
         a.pendingMenu = p.path == kTrashUri ? "trash_item" : "item";
         a.menuTarget = it.path;
         a.menuPane = pane;
     }
-    if (h.dragStart && a.dragging.empty() && p.selected.count(it.path) && p.renaming.empty() && !a.touch) {
+    if (h.dragStart && a.dragging.empty() && p.selected.count(it.path) && p.renaming.empty() && !touchInput(a)) {
         pendingSelectOnly.clear();
         a.dragging = p.path;
         a.dragPaths = selection(p);
@@ -537,7 +556,8 @@ void drawPane(App& a, Tab& t, int index, float x0, float y0, float x1, float y1)
                 ry0 += dy;
                 ry1 += dy;
                 ImGui::PushID(int(i));
-                RowHit h = rowButton("row", rx0, ry0, rx1 - rx0, ry1 - ry0);
+                RowHit h = rowButton(a, "row", rx0, ry0, rx1 - rx0, ry1 - ry0);
+                if (a.selftest) a.rowRects[it.path] = {rx0, ry0, rx1, ry1};
                 drawRowBackground(a, p, dl, it, rx0, ry0, rx1, ry1, h.hovered, activePane);
                 ImU32 tc = withAlpha(it.hidden ? c.text2 : c.text, ease);
                 ImU32 mc = withAlpha(c.muted, ease);
@@ -639,14 +659,23 @@ void drawPane(App& a, Tab& t, int index, float x0, float y0, float x1, float y1)
         bandPane = index;
         bandBase = p.selected;
     }
-    if (bgHover && ImGui::IsMouseClicked(1)) {
+    // Long press on the empty part (touch) = right click there.
+    static double bgPressAt = -1;
+    bool bgLong = false;
+    if (touchInput(a) && bandPane == index && ImGui::IsMouseDown(0) && !ImGui::IsMouseDragPastThreshold(0, D(8))) {
+        if (io.MouseDownDuration[0] > 0.5f && bgPressAt != io.MouseClickedTime[0]) {
+            bgPressAt = io.MouseClickedTime[0];
+            bgLong = true;
+        } else if (io.MouseDownDuration[0] < 0.5f) keepAnimating(nowSec() + 0.55);
+    }
+    if ((bgHover && ImGui::IsMouseClicked(1)) || bgLong) {
         t.active = index;
         p.selected.clear();
         a.pendingMenu = p.path == kTrashUri ? "trash_space" : (p.search.active ? "" : "space");
         a.menuTarget = p.path;
         a.menuPane = index;
     }
-    if (bandPane == index && ImGui::IsMouseDown(0) && a.dragging.empty() && !a.touch &&
+    if (bandPane == index && ImGui::IsMouseDown(0) && a.dragging.empty() && !touchInput(a) &&
         ImGui::IsMouseDragPastThreshold(0, D(4))) {
         ImVec2 cur(io.MousePos.x, io.MousePos.y + scroll);
         float bx0 = std::min(bandStart.x, cur.x), bx1 = std::max(bandStart.x, cur.x);
@@ -683,7 +712,7 @@ void drawPane(App& a, Tab& t, int index, float x0, float y0, float x1, float y1)
         io.MouseWheel = 0;
     }
     // Touch: drag to scroll.
-    if (a.touch && ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && ImGui::IsMouseDragging(0)) {
+    if (touchInput(a) && ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && ImGui::IsMouseDragging(0)) {
         ImGui::SetScrollY(scroll - io.MouseDelta.y);
     }
     ImGui::EndChild();
@@ -896,5 +925,7 @@ void drawItemMenu(App& a) {
         endMenu();
     }
 }
+
+bool touchInput(const App& a) { return a.touch || ImGui::GetIO().MouseSource == ImGuiMouseSource_TouchScreen; }
 
 }  // namespace app

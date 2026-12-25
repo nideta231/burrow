@@ -23,6 +23,21 @@ namespace {
 
 float tabsH(const App& a) { return a.tabs.size() > 1 ? D(38) : 0; }
 
+// Width the address bar needs to show the current folder's name whole (plus the "folders above" button).
+float crumbNeed(const App& a, const Pane& p) {
+    std::string label;
+    bool ic = true;
+    if (p.path == kTrashUri) label = "Trash";
+    else if (p.path == a.home) label = "Home";
+    else if (p.path == "/") label = "";
+    else {
+        label = fsx::baseName(p.path);
+        ic = false;
+    }
+    float seg = (label.empty() ? 0 : textWidth(label, Weight::Semi, sz::body)) + (ic ? D(22) : 0) + D(16);
+    return D(6) + D(42) + seg + D(38);
+}
+
 void drawBreadcrumb(App& a, Pane& p, float x, float y, float w, float h) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const Palette& c = pal();
@@ -106,7 +121,11 @@ void drawBreadcrumb(App& a, Pane& p, float x, float y, float w, float h) {
         const Seg& s = segs[i];
         bool last = i + 1 == segs.size();
         float sw = std::min(segW(s, last), x + w - D(36) - cx);
-        if (sw < D(24)) break;
+        if (last && sw < segW(s, last) - 0.5f) a.crumbCut = true;
+        if (sw < D(24)) {
+            a.crumbCut = true;
+            break;
+        }
         ImGui::SetCursorScreenPos(ImVec2(cx, y + D(4)));
         ImGui::PushID(int(i));
         bool clicked = ImGui::InvisibleButton("seg", ImVec2(sw, h - D(8)));
@@ -244,6 +263,10 @@ void drawToolbar(App& a, float x0, float y0, float x1) {
         }
     } else {
         float sw = std::clamp((rx - x) * 0.36f, D(200), D(380));
+        // The current folder's name comes first: the search box gives up width (down to 150) before
+        // the address bar cuts it to "Docu…".
+        float need = crumbNeed(a, p), crumbW = rx - sw - x - D(10);
+        if (crumbW < need) sw = std::max(D(150), sw - (need - crumbW));
         drawSearchBox(a, p, rx - sw, by, sw, D(34));
         drawBreadcrumb(a, p, x, by, rx - sw - x - D(10), D(34));
     }
@@ -581,6 +604,7 @@ void drawApp(App& a) {
     a.layout = wdp < 700 ? Layout::Phone : wdp < 1050 ? Layout::Tablet : Layout::Desktop;
     const Palette& c = pal();
     a.dropTarget.clear();
+    a.crumbCut = false;
 
     ImGui::SetNextWindowPos(ImVec2(0, 0));
     ImGui::SetNextWindowSize(io.DisplaySize);
