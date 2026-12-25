@@ -562,6 +562,7 @@ void settingsDialog(App& a) {
         r = beginRow("Accent colour", nullptr, accW / gS, -4);
         float y = r.ctrlY + D(4);
         float ax = r.ctrlX;
+        ImVec2 keepAcc = ImGui::GetCursorScreenPos();  // the swatch buttons move the layout cursor
         for (size_t i = 0; i < accents().size(); ++i) {
             const Accent& ac = accents()[i];
             float cx = ax + i * D(32) + D(14), cy = y + D(10);
@@ -577,6 +578,7 @@ void settingsDialog(App& a) {
             dl->AddCircleFilled(ImVec2(cx, cy), D(11), ac.color, 24);
             if (s.accent == ac.id) dl->AddCircle(ImVec2(cx, cy), D(14), p.text, 24, D(2));
         }
+        ImGui::SetCursorScreenPos(keepAcc);
         endRow(r, 34, accW / gS, 28);
         r = beginRow("Text size", "Also Ctrl+Plus / Ctrl+Minus for icon size", 246, 2);
         int ts = s.textScale < 0.95f ? 0 : s.textScale > 1.05f ? 2 : 1;

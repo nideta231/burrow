@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.2 (2026-12-25)
+
+- Touch: a long press (0.5 s) on a file or on empty space opens its menu, and lifting the finger afterwards no
+  longer also opens the file; finger drags scroll lists instead of starting a selection band
+- Settings: descriptions wrap instead of ending in "…", on phones a control too wide for the row moves under its
+  text, and the whole row toggles a switch (the switch alone was too small to hit)
+- Fixed: an empty band under the accent colour swatches in Settings
+- The address bar keeps the current folder's name whole; the search box gives up width first
+- Self-test checks every settings row for overlapping text, controls and empty bands at phone, tablet and desktop size
+
 ## 0.1.1 (2026-12-25)
 
 - Search ignores case in non-ASCII names too: `ärger` finds `Ärger.txt`, `привет` finds `ПРИВЕТ.doc`

@@ -179,7 +179,9 @@ bool checkSettingsRows(const std::vector<SettingsRowLog>& rows, const std::strin
         const auto& r = rows[i];
         bool sideBySide = r.ctrlY0 < r.textBottom - 0.5f && r.ctrlY1 > r.rowTop + 0.5f;
         bool bad = (sideBySide && r.textRight > r.ctrlX0 - 2.0f) || r.rowBottom < r.textBottom - 0.5f ||
-                   r.rowBottom < r.ctrlY1 - 0.5f || (i + 1 < rows.size() && rows[i + 1].rowTop < r.rowBottom - 0.5f);
+                   r.rowBottom < r.ctrlY1 - 0.5f || (i + 1 < rows.size() && rows[i + 1].rowTop < r.rowBottom - 0.5f) ||
+                   // an empty band between rows (the accent swatches once left a ~50 px hole on phones)
+                   (i + 1 < rows.size() && rows[i + 1].rowTop > r.rowBottom + ui::D(16));
         if (bad) {
             std::printf("SELFTEST settings row \"%s\" in %s: text right %.1f bottom %.1f, control %.1f,%.1f-%.1f,%.1f, row %.1f-%.1f\n",
                         r.title.c_str(), name.c_str(), r.textRight, r.textBottom, r.ctrlX0, r.ctrlY0, r.ctrlX1, r.ctrlY1, r.rowTop,
