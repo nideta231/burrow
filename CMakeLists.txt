@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Burrow VERSION 0.1.2 LANGUAGES C CXX)
+project(Burrow VERSION 0.1.3 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -118,6 +118,8 @@ if(BURROW_GUI)
     src/app/state.cpp
     src/app/searcher.cpp
     src/app/fileview.cpp
+    src/app/dnd.cpp
+    src/platform/dragout.cpp
     src/app/shell.cpp
     src/app/sidebar.cpp
     src/app/dialogs.cpp
@@ -127,6 +129,27 @@ if(BURROW_GUI)
     src/app/selftest.cpp)
   target_include_directories(burrow_ui PUBLIC src ${GEN} PRIVATE third_party/stb)
   target_link_libraries(burrow_ui PUBLIC burrow_index burrow_fs imgui imgui_gl_es imgui_gl ZLIB::ZLIB ${SDL_TARGET})
+
+  # Dragging files out to other apps talks to the display server directly (SDL3 only receives drops).
+  # Mesa's EGL already loads both libraries, so this adds no new runtime dependency.
+  find_path(WAYLAND_CLIENT_INCLUDE wayland-client.h PATH_SUFFIXES wayland)
+  find_library(WAYLAND_CLIENT_LIB wayland-client)
+  find_path(X11_INCLUDE X11/Xlib.h)
+  find_library(X11_LIB X11)
+  if(WAYLAND_CLIENT_INCLUDE AND WAYLAND_CLIENT_LIB)
+    target_compile_definitions(burrow_ui PRIVATE BURROW_WAYLAND)
+    target_include_directories(burrow_ui PRIVATE ${WAYLAND_CLIENT_INCLUDE})
+    target_link_libraries(burrow_ui PRIVATE ${WAYLAND_CLIENT_LIB})
+  else()
+    message(WARNING "wayland-client headers not found: dragging files out of Burrow will not work on Wayland")
+  endif()
+  if(X11_INCLUDE AND X11_LIB)
+    target_compile_definitions(burrow_ui PRIVATE BURROW_X11)
+    target_include_directories(burrow_ui PRIVATE ${X11_INCLUDE})
+    target_link_libraries(burrow_ui PRIVATE ${X11_LIB})
+  else()
+    message(WARNING "libX11 headers not found: dragging files out of Burrow will not work on X11")
+  endif()
 
   add_executable(burrow src/main.cpp src/cli.cpp)
   target_link_libraries(burrow PRIVATE burrow_ui)

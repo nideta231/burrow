@@ -239,8 +239,17 @@ struct App {
     bool selftest = false;        // drawing for screenshots: no service, no clock-based text
     std::string dragging;         // a drag of the selection is in progress (source pane path)
     std::vector<std::string> dragPaths;
-    std::string dropTarget;       // folder under the pointer while dragging
-    std::vector<std::string> externalDrops;  // files dropped from another app this frame
+    std::string dropTarget;       // folder under the pointer while dragging (found while drawing this frame)
+    std::string dropShown;        // last frame's dropTarget: rows are drawn before this frame's is known
+    // Drags that cross the window edge (dnd.cpp). SDL reports them as drop events, not as mouse moves.
+    std::vector<std::string> externalDrops;  // files received with the drop
+    bool dragExternal = false;    // the files come from another app (dragging = "external:")
+    bool dragOffered = false;     // our own drag has been offered to the display server
+    bool dragSystem = false;      // Wayland: the compositor runs our drag, even over this window
+    bool dragForeign = false;     // X11: our drag is over another app's window
+    bool dropHover = false;       // a system drag is over this window, at dropX, dropY
+    bool dropReady = false;       // ... and was dropped: handled by finishDrag once the target is known
+    float dropX = 0, dropY = 0;
 
     Tab& tab() { return tabs[activeTab]; }
     Pane& pane() { return tab().pane(); }

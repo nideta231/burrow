@@ -126,6 +126,11 @@ plus filled for selected states), rebuilt from Google's variable font by `tools/
   it, or a timer is due (a toast expiring, the search debounce). It draws continuously only while an animation runs.
 - **Never blocks on the disk:** folder listings, searches, properties sizes, thumbnails and file jobs all run on
   other threads and hand back results that the next frame picks up.
+- **Drag and drop:** SDL3 receives drops but cannot start a drag, so `src/platform/dragout.*` does it on SDL's own
+  connection. On Wayland the compositor runs the whole drag, and over our own window it comes back as SDL drop
+  events; the data source is served by a thread, because SDL blocks the main thread while reading a drop. On X11
+  Burrow is an XDND source once the pointer leaves the window. `src/app/dnd.cpp` turns both, and drags from other
+  apps, into the same "folder under the pointer" logic that drags inside the window use.
 - **State:** `App` holds tabs → panes (folder or search results), selection by path, an undo stack, toasts and
   dialog state. Drawing reads it; actions in `actions.cpp` change it.
 - **Sizes:** everything is in dp × display scale. Below 700 dp wide the layout switches to the phone form

@@ -1,7 +1,7 @@
 #pragma once
 
 #ifndef BURROW_VERSION
-#define BURROW_VERSION "0.1.2"
+#define BURROW_VERSION "0.1.3"
 #endif
 
 namespace burrow {

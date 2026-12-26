@@ -1,7 +1,8 @@
 # Building
 
 Burrow is one C++20 program. Besides the compiler and CMake it needs **SDL3**, **zlib** and
-**OpenGL ES 3** headers (Mesa's `libGLESv2`). Dear ImGui, stb_image and the fonts are bundled.
+**OpenGL ES 3** headers (Mesa's `libGLESv2`),
+plus the **wayland-client** and **libX11** headers for dragging files out to other apps (CMake warns when they are missing). Dear ImGui, stb_image and the fonts are bundled.
 
 ## Packages per distro
 
@@ -9,22 +10,22 @@ The exact lines below are run in clean containers by `scripts/distro-check.sh` a
 
 **Arch, Manjaro, EndeavourOS, CachyOS**
 ```sh
-sudo pacman -S --needed base-devel cmake ninja sdl3 zlib mesa
+sudo pacman -S --needed base-devel cmake ninja sdl3 zlib mesa wayland libx11
 ```
 
 **Fedora 42+**
 ```sh
-sudo dnf install gcc-c++ cmake ninja-build SDL3-devel zlib-devel mesa-libGLES-devel
+sudo dnf install gcc-c++ cmake ninja-build SDL3-devel zlib-devel mesa-libGLES-devel wayland-devel libX11-devel
 ```
 
 **openSUSE Tumbleweed**
 ```sh
-sudo zypper install gcc-c++ cmake ninja SDL3-devel zlib-devel Mesa-libGLESv2-devel Mesa-libGLESv3-devel
+sudo zypper install gcc-c++ cmake ninja SDL3-devel zlib-devel Mesa-libGLESv2-devel Mesa-libGLESv3-devel wayland-devel libX11-devel
 ```
 
 **Debian 13 (trixie)**
 ```sh
-sudo apt install g++ cmake ninja-build libsdl3-dev zlib1g-dev libgles-dev
+sudo apt install g++ cmake ninja-build libsdl3-dev zlib1g-dev libgles-dev libwayland-dev libx11-dev
 ```
 
 **Ubuntu 24.04, Linux Mint 22, Pop!_OS 24.04** have no SDL3 package. Install SDL's own build dependencies,
@@ -57,6 +58,8 @@ sudo cmake --install build  # /usr/local: binary, menu entry, icon, AppStream da
 ./build/burrow_tests
 BURROW_SELFTEST=/tmp/shots xvfb-run -a -s "-screen 0 1920x1200x24" ./build/burrow            # renders every screen; look at the PNGs
 python3 tests/e2e/run_e2e.py build/burrow --shots /tmp/e2e         # real key presses (needs Xvfb + xdotool)
+python3 tests/e2e/run_dnd.py x11 build/burrow                      # drag and drop with a Qt app (also needs PyQt6)
+python3 tests/e2e/run_dnd.py wayland build/burrow                  # the same in a nested, invisible KWin (see the file header)
 scripts/distro-check.sh fedora ubuntu                              # optional: other distros in docker
 ```
 

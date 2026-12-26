@@ -603,6 +603,7 @@ void drawApp(App& a) {
     float wdp = a.W / gS;
     a.layout = wdp < 700 ? Layout::Phone : wdp < 1050 ? Layout::Tablet : Layout::Desktop;
     const Palette& c = pal();
+    a.dropShown.swap(a.dropTarget);
     a.dropTarget.clear();
     a.crumbCut = false;
 
@@ -697,6 +698,10 @@ bool handleShortcuts(App& a) {
     auto keyR = [](ImGuiKey k) { return ImGui::IsKeyPressed(k, true); };
     bool ctrl = io.KeyCtrl, shift = io.KeyShift, alt = io.KeyAlt;
     Pane& p = a.pane();
+    if (!a.dragging.empty() && key(ImGuiKey_Escape)) {
+        cancelDrag(a);
+        return true;
+    }
     // These work even while typing in the search box.
     if (ctrl && key(ImGuiKey_F)) {
         startSearch(a, p);

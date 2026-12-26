@@ -1,12 +1,12 @@
 # Maintainer: Nath <nideta231@gmail.com>
 pkgname=burrow
-pkgver=0.1.2
+pkgver=0.1.3
 pkgrel=1
 pkgdesc="Light file manager with instant search of every drive"
 arch=('x86_64' 'aarch64')
 url="https://github.com/nideta231/burrow"
 license=('MIT')
-depends=('sdl3' 'zlib' 'libglvnd' 'shared-mime-info')
+depends=('sdl3' 'zlib' 'libglvnd' 'wayland' 'libx11' 'shared-mime-info')
 makedepends=('cmake' 'ninja')
 optdepends=('ffmpegthumbnailer: video thumbnails'
             'poppler: PDF thumbnails'

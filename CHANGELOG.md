@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.3 (2026-12-28)
+
+- Drag files out of Burrow into other apps (Dolphin, a browser upload box, chat apps...), on Wayland and X11
+- Fixed: files dropped from another app were ignored, or landed later in whatever folder the pointer passed;
+  they are now copied to the folder under the pointer (list, sidebar, tabs or path bar), which lights up first
+- Esc cancels a drag; the folder row under a drag is highlighted
+
 ## 0.1.2 (2026-12-25)
 
 - Touch: a long press (0.5 s) on a file or on empty space opens its menu, and lifting the finger afterwards no

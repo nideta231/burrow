@@ -76,7 +76,8 @@ only re-reads folders that changed. The full write-up, including where plocate w
 - Drives and USB sticks: usage bars, mount on click, safe eject (udisks2)
 - **Disk usage** (Ctrl+U, or right-click any folder or drive): a WinDirStat-style view with a size-sorted folder tree, space per file type, and a cushion treemap where every file is a block sized by its bytes. Click a block to find it in the tree, double-click to zoom in, filter the map by type, and move what you don't need to the Trash with Undo. `burrow du` prints the same in the terminal.
 - Open with (freedesktop apps and defaults), terminal here, properties with permissions
-- A clipboard that works with other file managers (`text/uri-list`, GNOME and KDE cut flags); drop files in from other apps
+- A clipboard that works with other file managers (`text/uri-list`, GNOME and KDE cut flags)
+- Drag and drop with other apps in both directions, on Wayland and X11
 - Keyboard first: type-ahead, a shortcut for every action (F1 lists them), mouse back/forward buttons
 - Dark and light themes with six accent colours; follows the system theme
 - Works at phone width too (Linux phones): drawer sidebar, larger rows, no hover-only controls

@@ -21,6 +21,7 @@
 #include "imgui.h"
 #include "imgui_impl_sdl3.h"
 #include "imgui_internal.h"
+#include "platform/dragout.h"
 #include "ui/theme.h"
 #include <malloc.h>
 
@@ -32,7 +33,7 @@ int runSelftest(const char* outDir);  // selftest.cpp
 
 namespace {
 
-Uint32 gWakeEvent = 0, gWatchEvent = 0;
+Uint32 gWakeEvent = 0;
 
 struct Boot {
     SDL_Window* window = nullptr;
@@ -164,6 +165,7 @@ int main(int argc, char** argv) {
         if (argv[i][0] != '-') open.push_back(argv[i]);
     if (SDL_getenv("BURROW_MEMLOG")) std::fprintf(stderr, "mem before init: %zu KB\n", mallinfo2().uordblks / 1024);
     app::init(a, open);
+    dragout::init(boot.window);
     if (SDL_getenv("BURROW_MEMLOG")) std::fprintf(stderr, "mem after init: %zu KB\n", mallinfo2().uordblks / 1024);
     ui::setTheme(a.settings.theme, a.settings.accent);
     float density = SDL_GetWindowDisplayScale(boot.window);
@@ -187,6 +189,7 @@ int main(int argc, char** argv) {
             ui::animFrame(a.now);
             glBackendNewFrame();
             ImGui_ImplSDL3_NewFrame();
+            app::dragBeforeFrame(a);
             ImGui::NewFrame();
             app::handleShortcuts(a);
             app::drawApp(a);
@@ -199,6 +202,7 @@ int main(int argc, char** argv) {
             gl.Clear(GL_COLOR_BUFFER_BIT);
             glBackendRender(ImGui::GetDrawData());
             SDL_GL_SwapWindow(boot.window);
+            app::dragAfterFrame(a);
             a.thumbs.trim();
             if (const char* sf = SDL_getenv("BURROW_UI_STATE")) {
                 // Test hook (tests/e2e): what the window shows, so a failing step can say why.
@@ -212,7 +216,8 @@ int main(int argc, char** argv) {
                     std::fprintf(f, "\nclipboard=%zu cut=%d jobs=%d undo=%zu namedlg=%d\ntoasts=", a.clipboard.size(),
                                  int(a.clipboardCut), int(a.jobs.anyActive()), a.undo.size(), int(a.dlg.nameOpen));
                     for (auto& t : a.toasts) std::fprintf(f, "%s | ", t.text.c_str());
-                    std::fprintf(f, "\n");
+                    std::fprintf(f, "\ndrag=%s external=%d system=%d foreign=%d hover=%d target=%s\n", a.dragging.c_str(), int(a.dragExternal),
+                                 int(a.dragSystem), int(a.dragForeign), int(a.dropHover), a.dropTarget.c_str());
                     if (p.usage) {
                         const app::UsageView& u = *p.usage;
                         bool done = u.scan && u.scan->done && u.scan->error.empty();
@@ -241,6 +246,7 @@ int main(int argc, char** argv) {
         }
         SDL_Event e;
         bool got = timeout == 0 ? SDL_PollEvent(&e) : SDL_WaitEventTimeout(&e, timeout);
+        dragout::pump();
         if (!got) {
             redraw = true;
             continue;
@@ -269,7 +275,7 @@ int main(int argc, char** argv) {
                 ImGui_ImplSDL3_ProcessEvent(&e);
             }
             if (e.type == SDL_EVENT_QUIT || e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) quit = true;
-            if (e.type == SDL_EVENT_DROP_FILE && e.drop.data) a.externalDrops.push_back(e.drop.data);
+            app::dragEvent(a, e);
             if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_X1) app::goBack(a, a.pane());
             if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_X2) app::goForward(a, a.pane());
             if (e.type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED) {
@@ -286,6 +292,7 @@ int main(int argc, char** argv) {
             ui::setTheme(a.settings.theme, a.settings.accent);
         }
     }
+    dragout::shutdown();
     app::shutdown(a);
     glBackendShutdown();
     ImGui_ImplSDL3_Shutdown();

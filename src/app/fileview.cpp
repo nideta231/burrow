@@ -74,7 +74,7 @@ IconStyle styleFor(App& a, const Item& it) {
     s.hidden = it.hidden;
     s.link = it.link;
     if (it.dir) s.overlay = placeGlyph(it.name, it.path);
-    s.open = !a.dragging.empty() && a.dropTarget == it.path;
+    s.open = !a.dragging.empty() && a.dropShown == it.path;
     return s;
 }
 
@@ -211,7 +211,7 @@ void drawRowBackground(App& a, Pane& p, ImDrawList* dl, const Item& it, float x0
     ImGuiID hid = ImHashStr(it.path.c_str());
     float hv = anim(hid ^ 0x51u, hovered ? 1.0f : 0.0f, 20.0f);
     float sv = anim(hid ^ 0x77u, sel ? 1.0f : 0.0f, 22.0f);
-    bool drop = !a.dragging.empty() && a.dropTarget == it.path;
+    bool drop = !a.dragging.empty() && a.dropShown == it.path;
     ImU32 bg = 0;
     if (sv > 0.01f) bg = withAlpha(activePane ? (hovered ? c.selectedHover : c.selected) : withAlpha(c.text, 0.10f), sv);
     else if (hv > 0.01f) bg = withAlpha(c.hover, hv * 1.6f);
@@ -701,11 +701,6 @@ void drawPane(App& a, Tab& t, int index, float x0, float y0, float x1, float y1)
     if (!a.dragging.empty() && ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && a.dropTarget.empty() &&
         a.dragging != p.path && !p.search.active)
         a.dropTarget = p.path;
-    // Files dropped from another app land in the pane under the pointer.
-    if (!a.externalDrops.empty() && ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && !p.search.active) {
-        dropOnto(a, a.externalDrops, a.dropTarget.empty() ? p.path : a.dropTarget, true);
-        a.externalDrops.clear();
-    }
     // Ctrl+wheel zooms icons.
     if (ImGui::IsWindowHovered() && io.KeyCtrl && io.MouseWheel != 0) {
         a.settings.zoom = std::clamp(a.settings.zoom + io.MouseWheel * 0.1f, 0.7f, 2.5f);
@@ -790,37 +785,6 @@ void drawPane(App& a, Tab& t, int index, float x0, float y0, float x1, float y1)
         } else {
             p.typeAhead.clear();  // a shortcut ends the run
         }
-    }
-}
-
-void drawDragGhost(App& a) {
-    if (a.dragging.empty()) return;
-    ImGuiIO& io = ImGui::GetIO();
-    ImDrawList* dl = ImGui::GetForegroundDrawList();
-    const Palette& c = pal();
-    float x = io.MousePos.x + D(14), y = io.MousePos.y + D(10);
-    std::string label;
-    if (!a.dropTarget.empty()) label = std::string(io.KeyCtrl ? "Copy" : "Move") + " to " + displayName(a, a.dropTarget);
-    else label = fsx::plural(a.dragPaths.size(), "item", "items");
-    float w = textWidth(label, Weight::Semi, sz::small) + D(48);
-    shadow(dl, x, y, x + w, y + D(34), 9, 12, 0.4f);
-    rect(dl, x, y, x + w, y + D(34), c.raised, 9);
-    ui::frame(dl, x, y, x + w, y + D(34), a.dropTarget.empty() ? c.border : c.accent, 9);
-    drawFileIcon(dl, x + D(18), y + D(17), D(20), a.dragPaths.size() == 1 && !fsx::isDirectory(a.dragPaths[0])
-                                                         ? fsx::kindFor(a.dragPaths[0], false)
-                                                         : fsx::FileKind::Folder,
-                 a.dragPaths.size() == 1 ? fsx::extensionOf(a.dragPaths[0]) : "");
-    textMid(dl, x + D(36), y, y + D(34), c.text, label, Weight::Semi, sz::small);
-    if (a.dragPaths.size() > 1) badge(dl, x + D(4), y - D(10), std::to_string(a.dragPaths.size()), c.accent, c.onAccent);
-    ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-}
-
-void finishDrag(App& a) {
-    if (a.dragging.empty()) return;
-    if (!ImGui::IsMouseDown(0)) {
-        if (!a.dropTarget.empty() && a.dropTarget != a.dragging) dropOnto(a, a.dragPaths, a.dropTarget, ImGui::GetIO().KeyCtrl);
-        a.dragging.clear();
-        a.dragPaths.clear();
     }
 }
 

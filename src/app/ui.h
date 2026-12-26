@@ -3,6 +3,8 @@
 
 #include "app/state.h"
 
+union SDL_Event;
+
 namespace app {
 
 void drawApp(App& a);                                                       // shell.cpp
@@ -13,8 +15,12 @@ void drawUsage(App& a, Tab& t, int index, float x0, float y0, float x1, float y1
 void drawDialogs(App& a);                                                   // dialogs.cpp
 void drawItemMenu(App& a);                                                  // fileview.cpp
 bool handleShortcuts(App& a);                                               // shell.cpp
-void finishDrag(App& a);   // fileview.cpp: drops the dragged items on the target found this frame
-void drawDragGhost(App& a);
+void drawDragGhost(App& a);                                                 // dnd.cpp
+void finishDrag(App& a);           // dnd.cpp: drops the dragged items on the target found this frame
+void cancelDrag(App& a);           // Esc while dragging
+void dragEvent(App& a, const SDL_Event& e);  // SDL drop events: another app's drag, or our own on Wayland
+void dragBeforeFrame(App& a);      // after the backend's NewFrame: gives ImGui the pointer of a system drag
+void dragAfterFrame(App& a);       // after rendering: offers a drag that has just begun to other apps
 
 // Shared bits of the layout.
 float toolbarH();
