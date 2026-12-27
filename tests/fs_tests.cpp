@@ -148,6 +148,86 @@ TEST(trash_roundtrip) {
     rmrf(d);
 }
 
+namespace {
+std::shared_ptr<Job> replaceJob(JobRunner& r, JobKind kind, const std::string& src, const std::string& dest) {
+    auto j = r.start(kind, {src}, dest);
+    for (int i = 0; i < 200 && j->state != JobState::AskConflict; ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    CHECK(j->state == JobState::AskConflict);
+    j->answerConflict(Resolution::Replace, false);
+    waitJob(j);
+    return j;
+}
+}  // namespace
+
+TEST(ops_merge_keeps_replaced_files) {
+    for (JobKind kind : {JobKind::Copy, JobKind::Move}) {
+        std::string d = t::tempDir("merge");
+        setenv("XDG_DATA_HOME", (d + "/data").c_str(), 1);
+        t::writeFile(d + "/from/docs/a.txt", "new");
+        t::writeFile(d + "/from/docs/sub/b.txt", "new b");
+        t::writeFile(d + "/from/docs/fresh/c.txt", "c");
+        t::writeFile(d + "/to/docs/a.txt", "old");
+        t::writeFile(d + "/to/docs/sub/b.txt", "old b");
+        t::writeFile(d + "/to/docs/mine.txt", "mine");
+        JobRunner r;
+        auto j = replaceJob(r, kind, d + "/from/docs", d + "/to");
+        CHECK(j->state == JobState::Done);
+        CHECK_EQ(slurp(d + "/to/docs/a.txt"), std::string("new"));
+        CHECK_EQ(slurp(d + "/to/docs/sub/b.txt"), std::string("new b"));
+        CHECK_EQ(slurp(d + "/to/docs/fresh/c.txt"), std::string("c"));
+        CHECK_EQ(slurp(d + "/to/docs/mine.txt"), std::string("mine"));
+        CHECK(exists(d + "/from/docs") == (kind == JobKind::Copy));
+        CHECK_EQ(j->trashed.size(), size_t(2));
+        for (auto& ti : j->trashed) CHECK(slurp(ti.trashedPath).substr(0, 3) == "old");
+        // Undo brings the old files back, and leaves alone what the merge did not touch.
+        std::string err;
+        CHECK_EQ(undoTransfer(kind, j->undo, j->trashed, err), size_t(3));
+        CHECK(err.empty());
+        CHECK_EQ(slurp(d + "/to/docs/a.txt"), std::string("old"));
+        CHECK_EQ(slurp(d + "/to/docs/sub/b.txt"), std::string("old b"));
+        CHECK_EQ(slurp(d + "/to/docs/mine.txt"), std::string("mine"));
+        CHECK(!exists(d + "/to/docs/fresh"));
+        CHECK_EQ(slurp(d + "/from/docs/a.txt"), std::string("new"));
+        CHECK_EQ(slurp(d + "/from/docs/sub/b.txt"), std::string("new b"));
+        CHECK_EQ(slurp(d + "/from/docs/fresh/c.txt"), std::string("c"));
+        unsetenv("XDG_DATA_HOME");
+        rmrf(d);
+    }
+}
+
+TEST(ops_merge_file_against_folder_keeps_both) {
+    std::string d = t::tempDir("mergekind");
+    setenv("XDG_DATA_HOME", (d + "/data").c_str(), 1);
+    t::writeFile(d + "/from/docs/x", "file");
+    t::writeFile(d + "/to/docs/x/inside.txt", "inside");
+    JobRunner r;
+    auto j = replaceJob(r, JobKind::Move, d + "/from/docs", d + "/to");
+    CHECK(j->state == JobState::Failed);
+    CHECK_EQ(slurp(d + "/from/docs/x"), std::string("file"));
+    CHECK_EQ(slurp(d + "/to/docs/x/inside.txt"), std::string("inside"));
+    unsetenv("XDG_DATA_HOME");
+    rmrf(d);
+}
+
+TEST(ops_undo_replace_restores_old_file) {
+    for (JobKind kind : {JobKind::Copy, JobKind::Move}) {
+        std::string d = t::tempDir("replace");
+        setenv("XDG_DATA_HOME", (d + "/data").c_str(), 1);
+        t::writeFile(d + "/from/a.txt", "new");
+        t::writeFile(d + "/to/a.txt", "old");
+        JobRunner r;
+        auto j = replaceJob(r, kind, d + "/from/a.txt", d + "/to");
+        CHECK_EQ(slurp(d + "/to/a.txt"), std::string("new"));
+        std::string err;
+        CHECK_EQ(undoTransfer(kind, j->undo, j->trashed, err), size_t(1));
+        CHECK_EQ(slurp(d + "/to/a.txt"), std::string("old"));
+        CHECK_EQ(slurp(d + "/from/a.txt"), std::string("new"));
+        unsetenv("XDG_DATA_HOME");
+        rmrf(d);
+    }
+}
+
 TEST(ops_copy_move_conflicts) {
     std::string d = t::tempDir("ops");
     t::writeFile(d + "/src/a.txt", "AAA");

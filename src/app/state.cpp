@@ -667,13 +667,14 @@ void frame(App& a) {
         if (st != fsx::JobState::Done && st != fsx::JobState::Failed && st != fsx::JobState::Cancelled) continue;
         if (j->finishedAt == 0) continue;
         UndoStep u;
-        u.pairs = j->done;
+        bool transfer = j->kind == fsx::JobKind::Copy || j->kind == fsx::JobKind::Move;
+        u.pairs = transfer ? j->undo : j->done;
         u.trashed = j->trashed;
         size_t n = j->done.size();
         std::string what = n == 1 ? "\"" + fsx::baseName(j->done[0].first.empty() ? j->done[0].second : j->done[0].first) + "\""
                                   : fsx::plural(n, "item", "items");
         std::string msg;
-        bool undoable = n > 0;
+        bool undoable = !u.pairs.empty();
         switch (j->kind) {
             case fsx::JobKind::Copy: u.kind = UndoStep::Copy; msg = "Copied " + what + " to " + displayName(a, j->dest); break;
             case fsx::JobKind::Move: u.kind = UndoStep::Move; msg = "Moved " + what + " to " + displayName(a, j->dest); break;

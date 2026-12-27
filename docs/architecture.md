@@ -92,7 +92,8 @@ It can also run from login through `burrow-index.service`, which sets a 200 MB `
 - `ops`: background jobs (copy, move, trash, delete, restore, extract, compress). They copy with
   `copy_file_range` and keep modes and times. Moves are a `rename` on the same drive and copy + delete across
   drives. Progress, pause and cancel; on a name clash the job stops and asks, and the answer can apply to the
-  rest of the job. Each job records `(from, to)` pairs, which is what undo replays.
+  rest of the job. Merging a folder moves every file it replaces to the Trash first. Each job records `(from, to)`
+  pairs and the items it replaced, which is what undo replays.
 - `places`: XDG user dirs, bookmarks (plus GTK's read-only), drives from `lsblk -P` with usage, mount and eject
   through `udisksctl`.
 - `archive`: `bsdtar`, `tar`, `unzip`, `7z` and `zip`, whichever are installed, run as child processes.

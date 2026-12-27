@@ -347,16 +347,19 @@ void undoLast(App& a) {
     std::string err;
     size_t done = 0;
     switch (u.kind) {
-        case UndoStep::Rename:
         case UndoStep::Move:
+        case UndoStep::Copy:
+            done = fsx::undoTransfer(u.kind == UndoStep::Copy ? fsx::JobKind::Copy : fsx::JobKind::Move, u.pairs,
+                                     u.trashed, err);
+            break;
+        case UndoStep::Rename:
             for (auto it = u.pairs.rbegin(); it != u.pairs.rend(); ++it) {
                 if (it->second.empty()) continue;
                 if (fsx::moveTree(it->second, it->first, nullptr, err)) ++done;
             }
             break;
-        case UndoStep::Copy:
         case UndoStep::Create:
-            // Undoing a copy never destroys data for good: the copies go to the Trash.
+            // Never destroys data for good: what was made goes to the Trash.
             for (auto& pr : u.pairs) {
                 fsx::TrashItem ti;
                 if (!pr.second.empty() && fsx::trashPath(pr.second, ti, err)) ++done;
