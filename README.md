@@ -180,7 +180,7 @@ Details and trade-offs: [docs/architecture.md](docs/architecture.md).
 
 Every claim in this README is checked by code in this repo:
 
-- `build/burrow_tests`: 41 unit tests covering the index, query language, scanner, Trash, copy/move with conflicts, archives,
+- `build/burrow_tests`: 44 unit tests covering the index, query language, scanner, Trash, copy/move with conflicts, archives,
   disk usage and more, plus the edge cases that broke indexers before: non-ASCII names (`ärger` finds `Ärger.txt`),
   folders 300 levels deep, damaged snapshots, deleting thousands of folders in a 400k-entry index, and live updates in
   folders created or renamed after startup.

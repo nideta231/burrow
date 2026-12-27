@@ -50,9 +50,12 @@ struct Job {
     bool applyToAll = false;
     Resolution allAnswer = Resolution::None;
 
-    // What happened, for Undo and for selecting the results: pairs of (from, to).
+    // What happened, for messages and for selecting the results: pairs of (from, to).
     std::vector<std::pair<std::string, std::string>> done;
-    std::vector<TrashItem> trashed;
+    // Copy and move: what Undo takes back. Same as `done`, except that a merged folder is listed as the items
+    // that arrived in it, so Undo leaves alone what was there before.
+    std::vector<std::pair<std::string, std::string>> undo;
+    std::vector<TrashItem> trashed;  // trashed by the job, or replaced by what it copied or moved
 
     std::string title() const;
     std::string currentFile() const {
@@ -84,6 +87,10 @@ private:
 bool copyFile(const std::string& from, const std::string& to, Job* progress, std::string& err);
 bool copyTree(const std::string& from, const std::string& to, Job* progress, std::string& err);
 bool moveTree(const std::string& from, const std::string& to, Job* progress, std::string& err);
+// Takes back a copy or move: copies go to the Trash, moved items go back, then replaced items are restored.
+// Returns how many items were taken back; err holds the last failure.
+size_t undoTransfer(JobKind kind, const std::vector<std::pair<std::string, std::string>>& pairs,
+                    const std::vector<TrashItem>& replaced, std::string& err);
 bool makeFolder(const std::string& path, std::string& err);
 bool makeEmptyFile(const std::string& path, std::string& err);
 bool renamePath(const std::string& from, const std::string& to, std::string& err);  // refuses to overwrite

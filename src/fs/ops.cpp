@@ -9,6 +9,7 @@
 #include <cerrno>
 #include <chrono>
 #include <cstring>
+#include <filesystem>
 
 #include "fs/archive.h"
 #include "fs/dir.h"
@@ -247,6 +248,31 @@ bool moveTree(const std::string& from, const std::string& to, Job* j, std::strin
     return removeTree(from, err);
 }
 
+size_t undoTransfer(JobKind kind, const std::vector<std::pair<std::string, std::string>>& pairs,
+                    const std::vector<TrashItem>& replaced, std::string& err) {
+    size_t done = 0;
+    for (auto it = pairs.rbegin(); it != pairs.rend(); ++it) {
+        auto& [from, to] = *it;
+        if (to.empty()) continue;
+        if (kind == JobKind::Copy) {
+            // Undoing a copy never destroys data for good: the copies go to the Trash.
+            TrashItem ti;
+            if (trashPath(to, ti, err)) ++done;
+        } else if (exists(from)) {
+            err = "\"" + baseName(from) + "\" already exists in " + parentPath(from);
+        } else {
+            std::error_code ec;
+            std::filesystem::create_directories(parentPath(from), ec);  // a merge removes the source folders it emptied
+            if (moveTree(to, from, nullptr, err)) ++done;
+        }
+    }
+    for (auto& t : replaced) {
+        std::string to;
+        restoreItem(t, to, err);
+    }
+    return done;
+}
+
 bool makeFolder(const std::string& path, std::string& err) {
     if (mkdir(path.c_str(), 0755) != 0) {
         err = errno == EEXIST ? "Something with that name already exists" : errText(path, errno);
@@ -319,6 +345,68 @@ Resolution askConflict(Job& j, const std::string& src, const std::string& dst) {
     return j.cancel ? Resolution::Cancel : j.answer;
 }
 
+using Fail = std::function<void(const std::string&)>;
+
+// Copies or moves one item to a path that is free, or was freed by moving `old` to the Trash.
+bool transferItem(Job& j, const std::string& from, const std::string& to, const TrashItem* old, const Fail& fail) {
+    std::string e;
+    bool ok = j.kind == JobKind::Copy ? copyTree(from, to, &j, e) : moveTree(from, to, &j, e);
+    if (!ok && e != "Cancelled") fail(e);
+    // Nothing arrived: put the replaced item back.
+    std::string restored;
+    if (!ok && old && !exists(to) && restoreItem(*old, restored, e)) old = nullptr;
+    std::lock_guard<std::mutex> lk(j.mu);
+    if (ok) j.undo.emplace_back(from, to);
+    if (old) j.trashed.push_back(*old);
+    return ok;
+}
+
+// Copies or moves the contents of a folder into an existing one. Files that are replaced go to the Trash first.
+void mergeTree(Job& j, const std::string& from, const std::string& to, const Fail& fail) {
+    setCurrent(&j, from);
+    std::error_code ec;
+    std::string realFrom = std::filesystem::canonical(from, ec).string();
+    std::string realTo = std::filesystem::canonical(to, ec).string();
+    if (ec || realFrom == realTo || isUnderPath(realTo, realFrom)) {
+        fail(ec ? baseName(from) + ": " + ec.message() : "Cannot merge a folder into itself");
+        return;
+    }
+    DIR* d = opendir(from.c_str());
+    if (!d) {
+        fail(errText(from, errno));
+        return;
+    }
+    std::vector<std::string> names;
+    while (dirent* de = readdir(d))
+        if (std::strcmp(de->d_name, ".") && std::strcmp(de->d_name, "..")) names.push_back(de->d_name);
+    closedir(d);
+    j.itemsDone++;
+    for (auto& n : names) {
+        if (j.cancel) return;
+        waitWhilePaused(&j);
+        std::string src = joinPath(from, n), dst = joinPath(to, n);
+        struct stat ss, ds;
+        if (lstat(src.c_str(), &ss) != 0) {
+            fail(errText(src, errno));
+            continue;
+        }
+        if (lstat(dst.c_str(), &ds) != 0) {
+            transferItem(j, src, dst, nullptr, fail);
+        } else if (S_ISDIR(ss.st_mode) && isDirectory(dst)) {
+            mergeTree(j, src, dst, fail);
+        } else if (S_ISDIR(ss.st_mode) || S_ISDIR(ds.st_mode)) {
+            fail("\"" + n + "\" is a file in one folder and a folder in the other; both were kept");
+        } else {
+            // No Trash on this drive: keep the old file rather than lose it.
+            TrashItem old;
+            std::string e;
+            if (trashPath(dst, old, e)) transferItem(j, src, dst, &old, fail);
+            else fail(e);
+        }
+    }
+    if (j.kind == JobKind::Move) rmdir(from.c_str());  // stays if something in it could not be moved
+}
+
 void runJob(Job& j, JobRunner& r) {
     j.startedAt = nowS();
     uint64_t bytes = 0, items = 0;
@@ -341,6 +429,8 @@ void runJob(Job& j, JobRunner& r) {
             if (j.cancel) break;
             std::string name = baseName(src);
             std::string dst = joinPath(j.dest, name);
+            TrashItem old;
+            bool replaced = false;
             bool samePlace = parentPath(src) == j.dest;
             if (j.kind == JobKind::Move && samePlace) continue;  // moving onto itself: nothing to do
             if (samePlace) {
@@ -355,25 +445,30 @@ void runJob(Job& j, JobRunner& r) {
                 if (res == Resolution::KeepBoth) dst = joinPath(j.dest, uniqueName(j.dest, name));
                 if (res == Resolution::Replace) {
                     // Replacing a folder merges into it; replacing a file goes to the Trash first (undoable).
+                    struct stat st;
+                    if (isDirectory(dst) && lstat(src.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {
+                        mergeTree(j, src, dst, fail);
+                        if (!j.cancel) {
+                            std::lock_guard<std::mutex> lk(j.mu);
+                            j.done.emplace_back(src, dst);
+                        }
+                        touch(dst);
+                        if (j.kind == JobKind::Move) touch(parentPath(src));
+                        continue;
+                    }
                     if (!isDirectory(dst) || !isDirectory(src)) {
-                        TrashItem ti;
                         std::string e;
-                        if (!trashPath(dst, ti, e) && !removeTree(dst, e)) {
+                        replaced = trashPath(dst, old, e);
+                        if (!replaced && !removeTree(dst, e)) {
                             fail(e);
                             continue;
                         }
-                        std::lock_guard<std::mutex> lk(j.mu);
-                        j.trashed.push_back(ti);
                     }
                 }
             }
-            std::string e;
-            bool ok = j.kind == JobKind::Copy ? copyTree(src, dst, &j, e) : moveTree(src, dst, &j, e);
-            if (ok) {
+            if (transferItem(j, src, dst, replaced ? &old : nullptr, fail)) {
                 std::lock_guard<std::mutex> lk(j.mu);
                 j.done.emplace_back(src, dst);
-            } else if (e != "Cancelled") {
-                fail(e);
             }
             if (j.kind == JobKind::Move) touch(parentPath(src));
         }

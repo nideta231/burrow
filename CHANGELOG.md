@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: merging a folder into one with the same name overwrote files for good; replaced files now go to the Trash
+- Fixed: moving a folder onto one with the same name failed with "Directory not empty" instead of merging
+- Fixed: Undo after a merge moved the whole folder to the Trash, and Undo after Replace did not bring the old file back
+
 ## 0.1.2 (2026-12-25)
 
 - Touch: a long press (0.5 s) on a file or on empty space opens its menu, and lifting the finger afterwards no
