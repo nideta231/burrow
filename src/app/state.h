@@ -241,6 +241,9 @@ struct App {
     bool popupOpenAtEnd = false;  // a menu/dialog was open when the last frame ended
     std::string menuTarget;       // path the context menu is about ("" = empty space)
     int menuPane = 0;
+    bool placeEnter = false;
+    int placeCursor = -1;         // Ctrl+P: keyboard cursor in the sidebar, -1 = the files have the keyboard
+    std::vector<std::string> placePaths;  // the sidebar rows it walks through
     int columnMenu = -1;          // column whose header menu is open
     double now = 0;
     std::function<void()> wake;   // wake the event loop from another thread
@@ -280,6 +283,7 @@ void goUp(App& a, Pane& p);
 void reload(App& a, Pane& p);
 void openItem(App& a, Pane& p, const Item& it, bool newTab = false);
 void newTab(App& a, const std::string& path);
+void openInTab(App& a, const std::string& path, const std::string& label);  // in the background, with a message
 void closeTab(App& a, int i);
 void reopenTab(App& a);
 void moveTab(App& a, int dir);
@@ -309,7 +313,10 @@ void createNamed(App& a);
 void duplicateSelection(App& a, Pane& p);
 void extractSelection(App& a, Pane& p);
 void startCompress(App& a, Pane& p);
-void dropOnto(App& a, const std::vector<std::string>& paths, const std::string& folder, bool copy);
+void dropOnto(App& a, const std::vector<std::string>& paths, const std::string& folder, bool copy, bool forceMove = false);
+void linkInto(App& a, const std::vector<std::string>& paths, const std::string& folder);
+void linkSelection(App& a, Pane& p);
+void sendToOtherPane(App& a, bool copy);
 void restoreSelection(App& a, Pane& p);
 void undoLast(App& a);
 void redoLast(App& a);

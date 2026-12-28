@@ -58,6 +58,7 @@ sudo cmake --install build  # /usr/local: binary, menu entry, icon, AppStream da
 ./build/burrow_tests
 BURROW_SELFTEST=/tmp/shots xvfb-run -a -s "-screen 0 1920x1200x24" ./build/burrow            # renders every screen; look at the PNGs
 python3 tests/e2e/run_e2e.py build/burrow --shots /tmp/e2e         # real key presses (needs Xvfb + xdotool)
+python3 tests/e2e/run_keys.py build/burrow                         # every shortcut of the F1 list
 python3 tests/e2e/run_dnd.py x11 build/burrow                      # drag and drop with a Qt app (also needs PyQt6)
 python3 tests/e2e/run_dnd.py wayland build/burrow                  # the same in a nested, invisible KWin (see the file header)
 scripts/distro-check.sh fedora ubuntu                              # optional: other distros in docker

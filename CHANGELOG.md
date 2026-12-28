@@ -12,10 +12,16 @@
   A table wider than the window scrolls sideways; folders, search and Trash each remember their own layout
 - Sort by any column; search results can be sorted too
 - Redo (Ctrl+Y, Ctrl+Shift+Z) for copy, move, rename, create and Trash
-- New shortcuts: new window (Ctrl+N), reopen tab (Ctrl+Shift+T), Ctrl+PageUp/PageDown and Alt+1…9 for tabs, invert
-  selection (Ctrl+Shift+A), Ctrl+arrows and Ctrl+Space, duplicate (Ctrl+Shift+D), copy path (Ctrl+Shift+C), new file
-  (Ctrl+Alt+N), "/" to search, F6 and Alt+D for the path, F10 for the menu, Tab for the other pane, Ctrl+Q.
-  Ctrl+W on the last tab closes the window. F1 lists them all
+- Fixed: Alt+Enter opened Properties and closed it again at once; the same happened to any dialog opened with Enter.
+  Alt+click opens Properties too
+- New shortcuts: new window (Ctrl+N), reopen tab (Ctrl+Shift+T), Ctrl+PageUp/PageDown, Alt+1…9 and Alt+0 for tabs, copy or
+  move to the other pane (Shift+F5 / F6), pane to a window (Shift+F3), sidebar by keyboard (Ctrl+P), search inside files
+  (Ctrl+Shift+F), invert selection (Ctrl+Shift+A), Ctrl+arrows and Ctrl+Space, duplicate (Ctrl+Shift+D), create link
+  (Ctrl+M), copy path (Ctrl+Shift+C), new file (Ctrl+Alt+N), open in a new window (Shift+Enter), thumbnails (F12), "/" to
+  search, F6 and Alt+D for the path, F10 for the menu, Tab for the other pane, Ctrl+Q. Ctrl+W on the last tab closes the
+  window. F1 lists them, and a test presses every one of them
+- Middle click or Ctrl+click on a place, bookmark, drive or path segment opens it in a new tab; the wheel switches tabs
+- Dragging: Shift moves even between drives, Ctrl+Shift makes links
 - Menus work with the arrow keys and Enter
 - Fixed: Home jumped to the last file when nothing was selected
 - Fixed: a file created right after its new folder could be missing from search until the next sweep

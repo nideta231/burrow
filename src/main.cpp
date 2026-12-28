@@ -222,10 +222,13 @@ int main(int argc, char** argv) {
                     for (auto& t : a.toasts) std::fprintf(f, "%s | ", t.text.c_str());
                     std::fprintf(f, "\ndrag=%s external=%d system=%d foreign=%d hover=%d target=%s\n", a.dragging.c_str(), int(a.dragExternal),
                                  int(a.dragSystem), int(a.dragForeign), int(a.dropHover), a.dropTarget.c_str());
-                    std::fprintf(f, "tabs=%zu tab=%d redo=%zu split=%d active=%d menu=%d typing=%d pathedit=%d\nfocus=%s\n", a.tabs.size(), a.activeTab,
+                    std::fprintf(f, "tabs=%zu tab=%d redo=%zu split=%d active=%d menu=%d typing=%d pathedit=%d dialog=%s help=%d settings=%d place=%d filter=%d zoom=%d thumbs=%d hidden=%d side=%d preview=%d view=%s\nother=%s\nfocus=%s\n", a.tabs.size(), a.activeTab,
                                  a.redo.size(), int(a.tab().split), a.tab().active,
                                  int(ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)), int(ImGui::GetIO().WantTextInput), int(a.pathEditing),
-                                 p.focus.c_str());
+                                 a.dlg.propsOpen ? "props" : a.dlg.nameOpen ? a.dlg.nameKind.c_str() : a.dlg.deleteOpen ? "delete" : "-",
+                                 int(a.dlg.helpOpen), int(a.dlg.settingsOpen), a.placeCursor, int(p.filterOpen), int(a.settings.zoom * 10 + 0.5f),
+                                 int(a.settings.thumbnails), int(a.settings.showHidden), int(a.settings.showSidebar), int(a.settings.showPreview),
+                                 a.settings.view.c_str(), a.tab().panes[a.tab().split ? 1 - a.tab().active : 1].path.c_str(), p.focus.c_str());
                     std::fprintf(f, "sort=%s %d searchsort=%s %d first=%s\n", a.settings.sort.c_str(), int(a.settings.sortDesc), p.search.sort.c_str(),
                                  int(p.search.sortDesc), p.items.empty() ? "" : p.items[0].name.c_str());
                     std::fprintf(f, "columns=%s|%s|%s\n", a.settings.columns.c_str(), a.settings.columnsSearch.c_str(), a.settings.columnsTrash.c_str());

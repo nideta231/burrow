@@ -126,6 +126,20 @@ void drawSidebar(App& a, float x0, float y0, float x1, float y1) {
     float rx0 = x0 + D(8), rx1 = x1 - D(10);
     float y = ImGui::GetCursorScreenPos().y + D(4);
     Pane& p = a.pane();
+    a.placePaths.clear();
+    // After each row: middle click or Ctrl+click opens a tab, and Ctrl+P's cursor is drawn.
+    auto rowExtras = [&](const std::string& path, const std::string& label) {
+        if (path.empty()) return false;
+        a.placePaths.push_back(path);
+        if (int(a.placePaths.size()) - 1 == a.placeCursor) {
+            ui::frame(dl, rx0, y, rx1, y + D(34), c.accent, 8, 1.5f);
+            if (ImGui::GetItemRectMin().y < ImGui::GetWindowPos().y || ImGui::GetItemRectMax().y > ImGui::GetWindowPos().y + ImGui::GetWindowHeight())
+                ImGui::SetScrollHereY();
+        }
+        bool tab = ImGui::IsItemClicked(ImGuiMouseButton_Middle) || (ImGui::IsItemClicked(ImGuiMouseButton_Left) && ImGui::GetIO().KeyCtrl);
+        if (tab) openInTab(a, path, label);
+        return tab;
+    };
     SideMenu sideMenu;  // set when a row is right-clicked this frame
     auto go = [&](const std::string& path) {
         navigate(a, p, path);
@@ -137,7 +151,8 @@ void drawSidebar(App& a, float x0, float y0, float x1, float y1) {
         bool cur = p.path == pl.path && !p.search.active;
         std::string badgeText = pl.kind == fsx::PlaceKind::Trash && a.trashCount ? std::to_string(a.trashCount) : "";
         ImGui::PushID(int(i));
-        if (placeRow(a, "pl", rx0, rx1, y, placeIcon(pl), pl.label, cur, pl.path, badgeText)) go(pl.path);
+        if (placeRow(a, "pl", rx0, rx1, y, placeIcon(pl), pl.label, cur, pl.path, badgeText) && !ImGui::GetIO().KeyCtrl) go(pl.path);
+        rowExtras(pl.path, pl.label);
         if (pl.kind == fsx::PlaceKind::Trash && ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
             a.menuPane = a.tab().active;
             ImGui::OpenPopup("trash_side");
@@ -156,7 +171,8 @@ void drawSidebar(App& a, float x0, float y0, float x1, float y1) {
         for (size_t i = 0; i < a.bookmarks.size(); ++i) {
             const fsx::Place& b = a.bookmarks[i];
             ImGui::PushID(int(i) + 1000);
-            if (placeRow(a, "bm", rx0, rx1, y, Icon::Bookmark, b.label, p.path == b.path, b.path, "", -1, !b.mounted)) go(b.path);
+            if (placeRow(a, "bm", rx0, rx1, y, Icon::Bookmark, b.label, p.path == b.path, b.path, "", -1, !b.mounted) && !ImGui::GetIO().KeyCtrl) go(b.path);
+            rowExtras(b.path, b.label);
             // Right click opens a menu; it used to remove the bookmark at once, with no way back.
             if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) sideMenu = {b.path, b.label, true, false};
             ImGui::PopID();
@@ -173,6 +189,10 @@ void drawSidebar(App& a, float x0, float y0, float x1, float y1) {
             bool cur = !d.path.empty() && p.path == d.path;
             bool click = placeRow(a, "dr", rx0, rx1 - (d.removable && d.mounted ? D(30) : 0), y, d.removable ? Icon::Usb : Icon::HardDrive,
                                   label, cur, d.mounted ? d.path : "", "", d.mounted ? usage : -1, !d.mounted);
+            if (d.mounted) {
+                rowExtras(d.path, d.label);
+                click &= !ImGui::GetIO().KeyCtrl;
+            }
             if (d.mounted && ImGui::IsItemClicked(ImGuiMouseButton_Right)) sideMenu = {d.path, d.label, false, true};
             if (ImGui::IsItemHovered() && d.mounted)
                 tooltip((fsx::formatBytes(d.free) + " free of " + fsx::formatBytes(d.total) + "  ·  " + d.fsType + "  ·  " + d.device).c_str());
@@ -213,12 +233,8 @@ void drawSidebar(App& a, float x0, float y0, float x1, float y1) {
     if (beginMenu("place_side", 230)) {
         menuHeader(menuFor.label.c_str());
         if (menuItem("Open", Icon::FolderOpen)) go(menuFor.path);
-        if (menuItem("Open in new tab", Icon::Tab)) {
-            int keep = a.activeTab;
-            newTab(a, menuFor.path);
-            a.activeTab = keep;
-            toast(a, "Opened " + menuFor.label + " in a new tab");
-        }
+        if (menuItem("Open in new tab", Icon::Tab, "Ctrl+click")) openInTab(a, menuFor.path, menuFor.label);
+        if (menuItem("Open in new window", Icon::OpenInNew)) newWindow(a, menuFor.path);
         if (menuItem("Analyze disk usage", Icon::PieChart)) {
             openUsage(a, p, menuFor.path);
             a.drawerOpen = false;

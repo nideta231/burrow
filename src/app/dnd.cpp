@@ -40,6 +40,7 @@ void drawCard(const App& a, ImDrawList* dl, float x, float y, const std::string&
 }
 
 bool copyKey() { return ImGui::GetIO().KeyCtrl || (SDL_GetModState() & SDL_KMOD_CTRL); }
+bool moveKey() { return ImGui::GetIO().KeyShift || (SDL_GetModState() & SDL_KMOD_SHIFT); }
 
 void endDrag(App& a) {
     a.dragging.clear();
@@ -61,7 +62,9 @@ void drop(App& a) {
         if (paths.empty()) toast(a, "Already in this folder");
         else dropOnto(a, paths, a.dropTarget, true);
     } else if (!a.dropTarget.empty() && a.dropTarget != a.dragging) {
-        dropOnto(a, a.dragPaths, a.dropTarget, copyKey());
+        // Ctrl copies, Shift moves (also between drives), both together make links.
+        if (copyKey() && moveKey() && a.dropTarget != kTrashUri) linkInto(a, a.dragPaths, a.dropTarget);
+        else dropOnto(a, a.dragPaths, a.dropTarget, copyKey(), moveKey());
     }
 }
 
@@ -134,7 +137,7 @@ void drawDragGhost(App& a) {
     float x = io.MousePos.x + D(14), y = io.MousePos.y + D(10);
     bool copy = a.dragExternal || copyKey();
     std::string label;
-    if (!a.dropTarget.empty()) label = std::string(copy ? "Copy" : "Move") + " to " + displayName(a, a.dropTarget);
+    if (!a.dropTarget.empty()) label = std::string(!a.dragExternal && copyKey() && moveKey() ? "Link in" : copy ? "Copy to" : "Move to") + " " + displayName(a, a.dropTarget);
     if (a.dragExternal || a.dragSystem) {
         // The display server already shows what is being dragged: only add where it would go.
         if (label.empty() || !a.dropHover) return;

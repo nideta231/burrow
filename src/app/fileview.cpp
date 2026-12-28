@@ -112,6 +112,14 @@ void handleRow(App& a, Pane& p, int pane, const Item& it, const RowHit& h) {
         a.tab().active = pane;
         if (!p.renaming.empty() && p.renaming != it.path) commitRename(a, p);
     }
+    static double altClickAt = -1;  // this press opened Properties: it neither opens nor drags the item
+    if (h.pressed && io.KeyAlt) {
+        if (!p.selected.count(it.path)) selectOnly(p, it.path);
+        openProperties(a, selection(p));
+        altClickAt = io.MouseClickedTime[0];
+        return;
+    }
+    if (altClickAt == io.MouseClickedTime[0] && !h.rightClicked && !h.middleClicked) return;
     if (h.pressed) {
         bool sel = p.selected.count(it.path);
         // Pressing an already-selected item keeps the group (it may be dragged); a plain click
@@ -871,7 +879,7 @@ void drawPane(App& a, Tab& t, int index, float x0, float y0, float x1, float y1)
     if (headerH > 0) drawHeader(a, p, index, cols, x0, y0, x1, headerH);
 
     // Keyboard for the active pane.
-    if (activePane && !io.WantTextInput && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel) &&
+    if (activePane && a.placeCursor < 0 && !a.placeEnter && !io.WantTextInput && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel) &&
         p.renaming.empty()) {
         int step = vm == ViewMode::Details ? 1 : ncols;
         int page = std::max(1, int(viewH / cellH) - 1) * (vm == ViewMode::Details ? 1 : ncols);
@@ -896,9 +904,12 @@ void drawPane(App& a, Tab& t, int index, float x0, float y0, float x1, float y1)
                 p.typeAhead.clear();
             }
         }
-        if ((ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter)) && !alt) {
+        if (((ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter)) && !alt) ||
+            (alt && !ctrl && ImGui::IsKeyPressed(ImGuiKey_DownArrow, false))) {
             auto sel = selectedItems(p);
-            if (sel.size() == 1) {
+            if (shift && sel.size() == 1 && sel[0]->dir) {
+                newWindow(a, sel[0]->path);
+            } else if (sel.size() == 1) {
                 Item copy = *sel[0];
                 openItem(a, p, copy, ctrl);
             } else if (sel.size() > 1 && sel.size() <= 12) {
@@ -976,7 +987,7 @@ void drawItemMenu(App& a) {
         if (one && sel[0]->dir) {
             if (menuItem("Open", Icon::FolderOpen, "Enter")) openItem(a, p, *sel[0]);
             if (menuItem("Open in new tab", Icon::Tab, "Ctrl+Enter")) openItem(a, p, *sel[0], true);
-            if (menuItem("Open in new window", Icon::OpenInNew)) newWindow(a, sel[0]->path);
+            if (menuItem("Open in new window", Icon::OpenInNew, "Shift+Enter")) newWindow(a, sel[0]->path);
         } else if (one) {
             if (menuItem("Open", Icon::OpenInNew, "Enter")) openItem(a, p, *sel[0]);
         }
@@ -998,6 +1009,7 @@ void drawItemMenu(App& a) {
             paste(a, tmp);
         }
         if (menuItem("Duplicate", Icon::CopyAll, "Ctrl+Shift+D")) duplicateSelection(a, p);
+        if (menuItem("Create link", Icon::Link, "Ctrl+M")) linkSelection(a, p);
         if (menuItem(sel.size() > 1 ? "Rename all…" : "Rename", Icon::DriveFileRenameOutline, "F2")) startRename(a, p);
         menuSeparator();
         if (allArchives && menuItem("Extract here", Icon::Unarchive)) extractSelection(a, p);

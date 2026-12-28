@@ -302,6 +302,55 @@ void duplicateSelection(App& a, Pane& p) {
     for (auto& [dir, items] : byDir) a.jobs.start(fsx::JobKind::Copy, items, dir);
 }
 
+// Links to the items, next to them or in `folder`.
+void linkInto(App& a, const std::vector<std::string>& paths, const std::string& folder) {
+    if (paths.empty() || folder == kTrashUri) return;
+    UndoStep u;
+    u.kind = UndoStep::Create;
+    std::string err;
+    for (auto& s : paths) {
+        std::string to = fsx::joinPath(folder, fsx::uniqueName(folder, "Link to " + fsx::baseName(s)));
+        if (fsx::makeLink(s, to, err)) u.pairs.push_back({"", to});
+    }
+    if (!err.empty()) toast(a, err, "", nullptr, true);
+    if (u.pairs.empty()) return;
+    u.label = "Created " + (u.pairs.size() == 1 ? "\"" + fsx::baseName(u.pairs[0].second) + "\"" : fsx::plural(u.pairs.size(), "link", "links"));
+    pushUndo(a, u);
+    toast(a, u.label, "Undo", [&a] { undoLast(a); });
+    if (!a.selftest) a.searcher.touch(folder);
+    for (auto& t : a.tabs)
+        for (auto& p : t.panes)
+            if (p.path == folder && !p.search.active) {
+                p.selectManyAfterLoad.clear();
+                for (auto& pr : u.pairs) p.selectManyAfterLoad.push_back(pr.second);
+                reload(a, p);
+            }
+}
+
+void linkSelection(App& a, Pane& p) {
+    if (p.path == kTrashUri) return;
+    std::map<std::string, std::vector<std::string>> byDir;
+    for (auto& s : selection(p)) byDir[fsx::parentPath(s)].push_back(s);
+    for (auto& [dir, items] : byDir) linkInto(a, items, dir);
+}
+
+// Split view: Shift+F5 / Shift+F6.
+void sendToOtherPane(App& a, bool copy) {
+    Tab& t = a.tab();
+    if (!t.split) {
+        toast(a, "Open the split view first (F3)");
+        return;
+    }
+    Pane &from = t.panes[t.active], &to = t.panes[1 - t.active];
+    auto sel = selection(from);
+    if (sel.empty() || from.path == kTrashUri) return;
+    if (to.search.active || (to.path == from.path && !from.search.active)) {
+        toast(a, "Show a different folder in the other pane");
+        return;
+    }
+    dropOnto(a, sel, to.path, copy, !copy);
+}
+
 void extractSelection(App& a, Pane& p) {
     std::vector<std::string> arcs;
     for (auto* it : selectedItems(p))
@@ -310,7 +359,7 @@ void extractSelection(App& a, Pane& p) {
     a.jobs.start(fsx::JobKind::Extract, arcs, fsx::parentPath(arcs[0]));
 }
 
-void dropOnto(App& a, const std::vector<std::string>& paths, const std::string& folder, bool copy) {
+void dropOnto(App& a, const std::vector<std::string>& paths, const std::string& folder, bool copy, bool forceMove) {
     if (paths.empty() || folder.empty() || folder == kTrashUri) {
         if (folder == kTrashUri && !paths.empty()) a.jobs.start(fsx::JobKind::Trash, paths, "");
         return;
@@ -321,7 +370,7 @@ void dropOnto(App& a, const std::vector<std::string>& paths, const std::string& 
             return;
         }
     // Different drive -> copy (like every desktop file manager); same drive -> move.
-    if (!copy) {
+    if (!copy && !forceMove) {
         struct stat a1, b1;
         if (stat(paths[0].c_str(), &a1) == 0 && stat(folder.c_str(), &b1) == 0 && a1.st_dev != b1.st_dev) copy = true;
     }

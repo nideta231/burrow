@@ -86,6 +86,7 @@ bool copyTree(const std::string& from, const std::string& to, Job* progress, std
 bool moveTree(const std::string& from, const std::string& to, Job* progress, std::string& err);
 bool makeFolder(const std::string& path, std::string& err);
 bool makeEmptyFile(const std::string& path, std::string& err);
+bool makeLink(const std::string& target, const std::string& path, std::string& err);  // symbolic link
 bool renamePath(const std::string& from, const std::string& to, std::string& err);  // refuses to overwrite
 bool setMode(const std::string& path, uint32_t mode, std::string& err);
 

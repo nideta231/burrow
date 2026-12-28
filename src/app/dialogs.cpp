@@ -58,6 +58,8 @@ int footer(const char* primary, ButtonKind kind = ButtonKind::Primary, bool enab
 }
 
 bool enterPressed() {
+    // The Enter (or Alt+Enter) that opened this dialog arrives in the same frame: it must not answer it too.
+    if (ImGui::IsWindowAppearing()) return false;
     return ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
 }
 
@@ -699,25 +701,31 @@ void settingsDialog(App& a) {
 void helpDialog(App& a) {
     Dialogs& d = a.dlg;
     if (!syncOpen("dlg_help", d.helpOpen)) return;
-    if (!beginDialog("dlg_help", "Keyboard shortcuts", 700, &d.helpOpen, Icon::Keyboard)) return;
+    if (!beginDialog("dlg_help", "Keyboard shortcuts", 720, &d.helpOpen, Icon::Keyboard)) return;
     const Palette& p = pal();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     struct K {
         const char* keys;
         const char* what;
     };
-    static const K left[] = {{"Ctrl F, /", "Search everything"}, {"Ctrl L, F6", "Type a path"}, {"Ctrl I", "Filter this folder"},
-                             {"Alt ← / →", "Back / forward"}, {"Alt ↑, Backspace", "Up one folder"}, {"Alt Home", "Home"},
-                             {"Ctrl N", "New window"}, {"Ctrl T / W", "New / close tab"}, {"Ctrl Shift T", "Reopen closed tab"},
-                             {"Ctrl Tab, PgUp/Dn", "Next / previous tab"}, {"Alt 1…9", "Go to a tab"}, {"F3, Tab", "Split view, other pane"},
-                             {"F9 / F11", "Sidebar / preview"}, {"F10", "Menu"}, {"Ctrl 1 2 3", "Details, icons, compact"},
-                             {"Ctrl + / −", "Bigger / smaller"}, {"Ctrl H", "Hidden files"}, {"F5", "Reload"}};
-    static const K right[] = {{"Enter", "Open (Ctrl: in a new tab)"}, {"F2", "Rename (several: batch)"}, {"Ctrl C / X / V", "Copy / cut / paste"},
-                              {"Ctrl Shift D", "Duplicate"}, {"Ctrl Shift C", "Copy the path"}, {"Delete", "Move to Trash"},
+    // Every row here is pressed for real by tests/e2e/run_keys.py, which fails on a row it does not know.
+    static const K left[] = {{"Ctrl F, /", "Search everything"}, {"Ctrl Shift F", "Search inside files"}, {"Ctrl L, F6", "Type a path"},
+                             {"Ctrl I", "Filter this folder"}, {"Alt ← / →", "Back / forward"}, {"Alt ↑, Backspace", "Up one folder"},
+                             {"Alt Home", "Home"}, {"Ctrl P", "Go to the sidebar"}, {"Ctrl N", "New window"},
+                             {"Ctrl T / W", "New / close tab"}, {"Ctrl Shift T", "Reopen closed tab"}, {"Ctrl Tab, PgUp/Dn", "Next / previous tab"},
+                             {"Alt 1…9, 0", "Go to a tab, the last"}, {"F3, Tab", "Split view, other pane"}, {"Shift F5 / F6", "Copy / move to other pane"},
+                             {"Shift F3", "Pane to a new window"}, {"F9 / F11", "Sidebar / preview"}, {"F10", "Menu"},
+                             {"Ctrl 1 2 3", "Details, icons, compact"}, {"Ctrl + / − / 0", "Bigger, smaller, normal"}, {"F12", "Thumbnails"},
+                             {"Ctrl H", "Hidden files"}};
+    static const K right[] = {{"Enter", "Open"}, {"Ctrl / Shift Enter", "Open in new tab / window"}, {"Alt Enter, Alt click", "Properties"},
+                              {"F2", "Rename (several: batch)"}, {"Ctrl C / X / V", "Copy / cut / paste"}, {"Ctrl Shift D", "Duplicate"},
+                              {"Ctrl M", "Create link"}, {"Ctrl Shift C", "Copy the path"}, {"Delete", "Move to Trash"},
                               {"Shift Delete", "Delete forever"}, {"Ctrl Z / Y", "Undo / redo"}, {"Ctrl Shift N", "New folder"},
                               {"Ctrl Alt N", "New file"}, {"Ctrl A", "Select all"}, {"Ctrl Shift A", "Invert the selection"},
                               {"Ctrl ↑ ↓, Space", "Pick items one by one"}, {"Ctrl D", "Bookmark folder"}, {"Shift F10", "Menu of the selection"},
-                              {"F4", "Terminal here"}, {"Ctrl U", "Disk usage"}, {"Alt Enter", "Properties"}};
+                              {"F4", "Terminal here"}, {"Ctrl U", "Disk usage"}, {"F5", "Reload"}, {"Ctrl ,", "Settings"}};
+    constexpr int kRows = 22;
+    static_assert(IM_ARRAYSIZE(left) == kRows && IM_ARRAYSIZE(right) == kRows);
     float x = cursorX(), y = cursorY(), w = contentW();
     float colW = (w - D(20)) * 0.5f;
     auto col = [&](const K* ks, size_t n, float cx) {
@@ -727,19 +735,19 @@ void helpDialog(App& a) {
             rect(dl, cx, ry, cx + kw, ry + D(22), p.surface2, 6);
             ui::frame(dl, cx, ry, cx + kw, ry + D(22), p.border, 6);
             textMid(dl, cx + D(7), ry, ry + D(22), p.text, ks[i].keys, Weight::Semi, sz::small);
-            textMid(dl, cx + std::max(kw, D(120)) + D(10), ry, ry + D(22), p.text2, ks[i].what, Weight::Regular, sz::small, colW - D(130));
+            textMid(dl, cx + std::max(kw, D(142)) + D(10), ry, ry + D(22), p.text2, ks[i].what, Weight::Regular, sz::small, colW - D(152));
         }
     };
     if (w < D(520)) {  // phones: one column, or every description ends in "…"
         colW = w;
-        col(left, 18, x);
-        y += 18 * D(26) + D(10);
-        col(right, 18, x);
-        advance(36 * D(26) + D(16));
+        col(left, kRows, x);
+        y += kRows * D(26) + D(10);
+        col(right, kRows, x);
+        advance(2 * kRows * D(26) + D(16));
     } else {
-        col(left, 18, x);
-        col(right, 18, x + colW + D(20));
-        advance(18 * D(26) + D(6));
+        col(left, kRows, x);
+        col(right, kRows, x + colW + D(20));
+        advance(kRows * D(26) + D(6));
     }
     para("Search tricks: ext:pdf  size:>100mb  dm:week  *.png  in:~/Work  a | b  !word  \"exact\"  content:\"text\"", p.muted, sz::small);
     endDialog();

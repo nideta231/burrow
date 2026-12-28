@@ -265,6 +265,12 @@ bool makeEmptyFile(const std::string& path, std::string& err) {
     return true;
 }
 
+bool makeLink(const std::string& target, const std::string& path, std::string& err) {
+    if (symlink(target.c_str(), path.c_str()) == 0) return true;
+    err = errno == EPERM ? "This drive can't hold links" : errText(path, errno);
+    return false;
+}
+
 bool renamePath(const std::string& from, const std::string& to, std::string& err) {
     if (from == to) return true;
     std::string name = baseName(to);

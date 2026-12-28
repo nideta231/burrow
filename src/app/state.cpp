@@ -330,6 +330,13 @@ void newTab(App& a, const std::string& path) {
     navigate(a, a.tabs.back().panes[0], path, false);
 }
 
+void openInTab(App& a, const std::string& path, const std::string& label) {
+    int keep = a.activeTab;
+    newTab(a, path);
+    a.activeTab = keep;
+    toast(a, "Opened " + label + " in a new tab");
+}
+
 void closeTab(App& a, int i) {
     if (i < 0 || i >= int(a.tabs.size())) return;
     if (a.tabs.size() == 1) {  // closing the last tab closes the window, like a browser

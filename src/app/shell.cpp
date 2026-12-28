@@ -143,7 +143,9 @@ void drawBreadcrumb(App& a, Pane& p, float x, float y, float w, float h) {
         }
         if (!s.label.empty())
             textMid(dl, tx, y, y + h, fg, s.label, last ? Weight::Semi : Weight::Regular, sz::body, cx + sw - tx - D(6));
-        if (clicked && !s.path.empty() && !last) navigate(a, p, s.path);
+        if (!s.path.empty() && (ImGui::IsItemClicked(ImGuiMouseButton_Middle) || (clicked && ImGui::GetIO().KeyCtrl)))
+            openInTab(a, s.path, s.label.empty() ? displayName(a, s.path) : s.label);
+        else if (clicked && !s.path.empty() && !last) navigate(a, p, s.path);
         if (hov && !last) handCursor();
         ImGui::PopID();
         cx += sw;
@@ -381,6 +383,12 @@ void drawTabs(App& a, float x0, float y0, float x1) {
     }
     if (iconButton("newtab", x + D(2), y0 + D(7), Icon::Add, "New tab", false, true, 28, 18, "Ctrl+T"))
         newTab(a, a.pane().path == kTrashUri ? a.home : a.pane().path);
+    // Wheel over the tabs switches, a double click on the empty part opens one.
+    if (ImGui::IsMouseHoveringRect(ImVec2(x0, y0), ImVec2(x1, y0 + h)) && ImGui::IsWindowHovered()) {
+        float wheel = ImGui::GetIO().MouseWheel;
+        if (wheel != 0) a.activeTab = std::clamp(a.activeTab + (wheel < 0 ? 1 : -1), 0, int(a.tabs.size()) - 1);
+        if (!ImGui::IsAnyItemHovered() && ImGui::IsMouseDoubleClicked(0)) newTab(a, a.pane().path == kTrashUri ? a.home : a.pane().path);
+    }
     if (closeIdx >= 0) closeTab(a, closeIdx);
 }
 
@@ -708,13 +716,41 @@ bool handleShortcuts(App& a) {
         cancelDrag(a);
         return true;
     }
+    // Ctrl+P: the arrow keys walk through the sidebar until Enter, Esc, Tab or a click.
+    if (a.placeCursor >= 0) {
+        int n = int(a.placePaths.size());
+        if (typing || modal || n == 0 || ImGui::IsMouseClicked(0) || !a.settings.showSidebar) a.placeCursor = -1;
+        else if (keyR(ImGuiKey_DownArrow)) { a.placeCursor = (a.placeCursor + 1) % n; return true; }
+        else if (keyR(ImGuiKey_UpArrow)) { a.placeCursor = (a.placeCursor + n - 1) % n; return true; }
+        else if (key(ImGuiKey_Home)) { a.placeCursor = 0; return true; }
+        else if (key(ImGuiKey_End)) { a.placeCursor = n - 1; return true; }
+        else if (key(ImGuiKey_Enter) || key(ImGuiKey_KeypadEnter)) {
+            std::string to = a.placePaths[size_t(std::min(a.placeCursor, n - 1))];
+            a.placeCursor = -1;
+            a.placeEnter = true;  // this Enter is used up: it must not open the first file as well
+            if (ctrl) openInTab(a, to, displayName(a, to));
+            else navigate(a, p, to);
+            return true;
+        } else if (key(ImGuiKey_Escape) || key(ImGuiKey_Tab)) {
+            a.placeCursor = -1;
+            ImGui::NavMoveRequestCancel();
+            return true;
+        }
+    }
+    a.placeEnter = false;
     // These work even while typing in the search box.
-    if ((ctrl && key(ImGuiKey_F)) || (!ctrl && !alt && !shift && !typing && !modal && (key(ImGuiKey_Slash) || key(ImGuiKey_KeypadDivide)))) {
+    if (ctrl && shift && key(ImGuiKey_F)) {  // straight to searching inside files
+        startSearch(a, p);
+        p.search.contents = true;
+        searchChanged(a, p);
+        return true;
+    }
+    if ((ctrl && (key(ImGuiKey_F) || key(ImGuiKey_E))) || (!ctrl && !alt && !shift && !typing && !modal && (key(ImGuiKey_Slash) || key(ImGuiKey_KeypadDivide)))) {
         startSearch(a, p);
         return true;
     }
     bool plain = !ctrl && !alt && !typing && !modal;
-    if ((ctrl && key(ImGuiKey_L)) || (alt && key(ImGuiKey_D)) || (key(ImGuiKey_F6) && !modal)) {
+    if ((ctrl && key(ImGuiKey_L)) || (alt && key(ImGuiKey_D)) || (key(ImGuiKey_F6) && !shift && !modal)) {
         a.pathEditing = true;
         a.pathText = fsx::tildePath(p.path, a.home);
         return true;
@@ -750,6 +786,10 @@ bool handleShortcuts(App& a) {
         a.activeTab = (a.activeTab + (back ? nt - 1 : 1)) % nt;
         return true;
     }
+    if (alt && !ctrl && !modal && key(ImGuiKey_0)) {
+        a.activeTab = nt - 1;
+        return true;
+    }
     if (alt && !ctrl && !modal)
         for (int i = 0; i < 9; ++i)
             if (key(ImGuiKey(ImGuiKey_1 + i))) {
@@ -767,6 +807,29 @@ bool handleShortcuts(App& a) {
     if (a.popupOpenAtEnd && key(ImGuiKey_Escape)) return true;
     if (p.usage && usageShortcuts(a, p)) return true;
     if (key(ImGuiKey_F1)) a.dlg.helpOpen = true;
+    else if (ctrl && !shift && key(ImGuiKey_P)) {
+        a.settings.showSidebar = true;
+        a.placeCursor = 0;
+        for (size_t i = 0; i < a.placePaths.size(); ++i)
+            if (a.placePaths[i] == p.path) a.placeCursor = int(i);
+    }
+    else if (ctrl && !shift && key(ImGuiKey_M)) linkSelection(a, p);
+    else if (shift && key(ImGuiKey_F5)) sendToOtherPane(a, true);
+    else if (shift && key(ImGuiKey_F6)) sendToOtherPane(a, false);
+    else if (ctrl && !shift && key(ImGuiKey_F3)) {
+        if (a.tab().split) a.tab().active ^= 1;
+    } else if (shift && key(ImGuiKey_F3)) {  // the active pane becomes its own window, or tab with Ctrl
+        if (a.tab().split) {
+            std::string path = p.path;
+            a.tab().active ^= 1;  // toggleSplit keeps the active side
+            toggleSplit(a);
+            if (ctrl) newTab(a, path);
+            else newWindow(a, path);
+        }
+    } else if (key(ImGuiKey_F12)) {
+        a.settings.thumbnails = !a.settings.thumbnails;
+        toast(a, a.settings.thumbnails ? "Showing thumbnails" : "Showing icons instead of thumbnails");
+    }
     else if (ctrl && key(ImGuiKey_U)) {
         if (p.usage) closeUsage(a, p);
         else openUsage(a, p, p.path);
@@ -780,14 +843,14 @@ bool handleShortcuts(App& a) {
         refreshPlaces(a, true);
     } else if (key(ImGuiKey_F9)) a.settings.showSidebar = !a.settings.showSidebar;
     else if (key(ImGuiKey_F11)) a.settings.showPreview = !a.settings.showPreview;
-    else if (ctrl && key(ImGuiKey_H)) {
+    else if ((ctrl && key(ImGuiKey_H)) || (alt && key(ImGuiKey_Period))) {
         a.settings.showHidden = !a.settings.showHidden;
         applyView(a);
         toast(a, a.settings.showHidden ? "Showing hidden files" : "Hiding hidden files");
     } else if (ctrl && shift && key(ImGuiKey_A)) invertSelection(p);
     else if (ctrl && key(ImGuiKey_A)) selectAll(p);
     else if (key(ImGuiKey_F10) && !shift) a.mainMenuReq = true;
-    else if (ctrl && shift && key(ImGuiKey_C)) copyPathToClipboard(a, p);
+    else if (ctrl && (shift || alt) && key(ImGuiKey_C)) copyPathToClipboard(a, p);
     else if (ctrl && shift && key(ImGuiKey_D)) duplicateSelection(a, p);
     else if (ctrl && alt && key(ImGuiKey_N)) startNewFolder(a, p, true);
     else if (ctrl && key(ImGuiKey_Insert)) copySelection(a, false);
@@ -808,8 +871,8 @@ bool handleShortcuts(App& a) {
     else if (ctrl && (key(ImGuiKey_Equal) || key(ImGuiKey_KeypadAdd))) a.settings.zoom = std::min(2.5f, a.settings.zoom + 0.1f);
     else if (ctrl && (key(ImGuiKey_Minus) || key(ImGuiKey_KeypadSubtract))) a.settings.zoom = std::max(0.7f, a.settings.zoom - 0.1f);
     else if (ctrl && key(ImGuiKey_0)) a.settings.zoom = 1.0f;
-    else if (alt && key(ImGuiKey_LeftArrow)) goBack(a, p);
-    else if (alt && key(ImGuiKey_RightArrow)) goForward(a, p);
+    else if ((alt && key(ImGuiKey_LeftArrow)) || key(ImGuiKey_AppBack)) goBack(a, p);
+    else if ((alt && key(ImGuiKey_RightArrow)) || key(ImGuiKey_AppForward)) goForward(a, p);
     else if ((alt && key(ImGuiKey_UpArrow)) || key(ImGuiKey_Backspace)) goUp(a, p);
     else if (alt && key(ImGuiKey_Home)) navigate(a, p, a.home);
     else if (alt && (key(ImGuiKey_Enter) || key(ImGuiKey_KeypadEnter))) openProperties(a, selection(p).empty() ? std::vector<std::string>{p.path} : selection(p));

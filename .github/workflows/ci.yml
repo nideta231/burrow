@@ -59,6 +59,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build
       - run: python3 tests/e2e/run_e2e.py build/burrow --shots e2e-shots
+      - run: python3 tests/e2e/run_keys.py build/burrow --shots e2e-shots
       - run: python3 tests/e2e/run_dnd.py x11 build/burrow --shots e2e-shots
       - uses: actions/upload-artifact@v4
         if: always()
