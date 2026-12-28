@@ -119,6 +119,7 @@ if(BURROW_GUI)
     src/app/searcher.cpp
     src/app/fileview.cpp
     src/app/dnd.cpp
+    src/app/columns.cpp
     src/platform/dragout.cpp
     src/app/shell.cpp
     src/app/sidebar.cpp

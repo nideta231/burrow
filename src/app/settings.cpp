@@ -62,6 +62,9 @@ void Settings::load() {
     get("view", view);
     get("sort", sort);
     getb("sort_desc", sortDesc);
+    get("columns", columns);
+    get("columns_search", columnsSearch);
+    get("columns_trash", columnsTrash);
     getb("folders_first", foldersFirst);
     getb("show_hidden", showHidden);
     getb("single_click", singleClick);
@@ -89,6 +92,9 @@ void Settings::save() const {
       << "view = " << view << "\n"
       << "sort = " << sort << "\n"
       << "sort_desc = " << b(sortDesc) << "\n"
+      << "columns = " << columns << "\n"
+      << "columns_search = " << columnsSearch << "\n"
+      << "columns_trash = " << columnsTrash << "\n"
       << "folders_first = " << b(foldersFirst) << "\n"
       << "show_hidden = " << b(showHidden) << "\n"
       << "single_click = " << b(singleClick) << "\n"

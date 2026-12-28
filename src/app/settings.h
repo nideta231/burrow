@@ -9,7 +9,9 @@ struct Settings {
     std::string theme = "system";  // system | dark | light
     std::string accent = "amber";
     std::string view = "details";  // details | grid | compact
-    std::string sort = "name";     // name | size | modified | kind
+    std::string sort = "name";     // a column id: name | size | modified | kind | ext | created...
+    // Details view: "id:width,..." in display order, width 0 = automatic; empty = the default columns.
+    std::string columns, columnsSearch, columnsTrash;
     bool sortDesc = false;
     bool foldersFirst = true;
     bool showHidden = false;

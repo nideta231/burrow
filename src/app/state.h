@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <map>
 #include <memory>
@@ -35,8 +36,8 @@ struct Item {
     std::string path;     // absolute
     std::string folder;   // search hits / trash: where it lives (or lived)
     uint64_t size = 0;
-    int64_t mtime = 0;
-    uint32_t mode = 0;
+    int64_t mtime = 0, atime = 0, btime = 0;
+    uint32_t mode = 0, uid = 0, gid = 0;
     bool dir = false, link = false, broken = false, hidden = false;
     int children = -1;
     burrow::fs::FileKind kind = burrow::fs::FileKind::Other;
@@ -54,6 +55,8 @@ struct SearchState {
     int kind = 0;               // 0 all, 1 folders, 2 documents, 3 pictures, 4 videos, 5 audio, 6 code, 7 archives
     int when = 0;               // 0 any, 1 today, 2 week, 3 month, 4 year
     bool contents = false;      // also search inside files
+    std::string sort;           // column id; "" = best match first
+    bool sortDesc = false;
     uint64_t gen = 0;
     double sentAt = 0;
     bool waiting = false;
@@ -112,6 +115,9 @@ struct Pane {
     std::set<std::string> selected;  // by path
     std::string focus;               // path of the keyboard cursor
     std::string anchor;              // shift-range start
+    std::vector<std::array<float, 3>> headerBoxes;  // drawn header cells: column, x0, x1 (tests)
+    float headerY = 0;
+    float scrollX = 0;               // details view with more columns than fit
     std::unordered_map<std::string, float> scrollMemory;  // folder -> scroll
     float scrollTo = -1;             // pending scroll restore
     bool scrollToFocus = false;
@@ -199,10 +205,14 @@ struct Dialogs {
 
 struct App {
     Settings settings;
-    std::vector<Tab> tabs;
+    // A deque: opening a tab must not move the others. Drawing and actions hold references to a tab's pane
+    // (and its path) while they open a new one; with a vector that crashed on Ctrl+T.
+    std::deque<Tab> tabs;
     int activeTab = 0;
     burrow::fs::JobRunner jobs;
-    std::vector<UndoStep> undo;
+    std::vector<UndoStep> undo, redo;
+    std::vector<std::string> closedTabs;  // Ctrl+Shift+T
+    bool keyCursor = false;       // Ctrl+arrows moved the cursor away from the selection: draw it
     std::vector<Toast> toasts;
     int nextToast = 1;
     std::vector<std::string> clipboard;
@@ -231,6 +241,7 @@ struct App {
     bool popupOpenAtEnd = false;  // a menu/dialog was open when the last frame ended
     std::string menuTarget;       // path the context menu is about ("" = empty space)
     int menuPane = 0;
+    int columnMenu = -1;          // column whose header menu is open
     double now = 0;
     std::function<void()> wake;   // wake the event loop from another thread
     int inotifyFd = -1;
@@ -270,6 +281,10 @@ void reload(App& a, Pane& p);
 void openItem(App& a, Pane& p, const Item& it, bool newTab = false);
 void newTab(App& a, const std::string& path);
 void closeTab(App& a, int i);
+void reopenTab(App& a);
+void moveTab(App& a, int dir);
+void newWindow(App& a, const std::string& path);
+void sortSearch(App& a, Pane& p);
 void toggleSplit(App& a);
 std::string displayName(App& a, const std::string& path);
 
@@ -279,7 +294,8 @@ std::vector<const Item*> selectedItems(const Pane& p);
 const Item* findItem(const Pane& p, const std::string& path);
 void selectOnly(Pane& p, const std::string& path);
 void selectAll(Pane& p);
-void moveFocus(Pane& p, int delta, bool extend, int columns = 1);
+void moveFocus(Pane& p, int delta, bool extend, bool select = true);  // select = false: only the cursor (Ctrl+arrows)
+void invertSelection(Pane& p);
 
 // ---- file actions ----
 void copySelection(App& a, bool cut);
@@ -296,6 +312,8 @@ void startCompress(App& a, Pane& p);
 void dropOnto(App& a, const std::vector<std::string>& paths, const std::string& folder, bool copy);
 void restoreSelection(App& a, Pane& p);
 void undoLast(App& a);
+void redoLast(App& a);
+void pushUndo(App& a, UndoStep u);  // a new action: whatever was undone before can no longer be redone
 void openTerminalHere(App& a, Pane& p);
 void openProperties(App& a, const std::vector<std::string>& paths);
 void openWithDialog(App& a, const std::vector<std::string>& paths);

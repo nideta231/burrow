@@ -281,6 +281,16 @@ int runSelftest(const char* outDir) {
              u.rowsDirty = u.mapDirty = true;
              u.tab = 1;
          }},
+        {"columns", [&](App& a) {  // rearranged, with extra columns and a big zoom
+             a.settings.columns = "permissions:96,name:0,ext:80,size:82,kind:110";
+             a.settings.sort = "size";
+             a.settings.sortDesc = true;
+             a.settings.zoom = 1.9f;
+             a.settings.textScale = 1.15f;
+             applyView(a);
+             waitLoads(a);
+         }},
+        {"shortcuts", [&](App& a) { a.dlg.helpOpen = true; }},
         {"rename", [&](App& a) {
              selectOnly(a.pane(), home + "/photo-0412.jpg");
              startRename(a, a.pane());
@@ -390,8 +400,9 @@ int runSelftest(const char* outDir) {
                         ImGuiContext& gc = *ImGui::GetCurrentContext();
                         if (k >= 4 && !gc.OpenPopupStack.empty() && gc.OpenPopupStack[0].Window) {
                             ImGuiWindow* mw = gc.OpenPopupStack[0].Window;
-                            float sp = ImGui::GetStyle().ItemSpacing.y, rh = ui::menuRowH();
-                            float rowY = mw->Pos.y + ui::D(5) + 3 * (rh + sp) + ui::D(9) + sp + (phoneSize ? rh + sp : 0) + rh * 0.5f;
+                            float rowY = mouse.y;  // where last frame drew the row
+                            for (auto& r : rows)
+                                if (r.label == "Sort by") rowY = (r.y0 + r.y1) * 0.5f;
                             mouse = ImVec2(mw->Pos.x + ui::D(80), rowY);
                             io.AddMousePosEvent(mouse.x, mouse.y);
                             // Phones expand the submenu in place on a tap (no hover there).
@@ -399,7 +410,7 @@ int runSelftest(const char* outDir) {
                             if (phoneSize && k == 7) io.AddMouseButtonEvent(0, false);
                         }
                         rows.clear();
-                        ui::setMenuRowLog(k == 39 ? &rows : nullptr);
+                        ui::setMenuRowLog(&rows);
                     }
                     if (settingsStep) {
                         setRows.clear();

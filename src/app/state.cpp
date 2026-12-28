@@ -1,3 +1,4 @@
+#include "app/columns.h"
 #include "app/state.h"
 
 #include <SDL3/SDL.h>
@@ -46,7 +47,11 @@ Item fromEntry(const std::string& dir, const fsx::FileEntry& e) {
     it.path = fsx::joinPath(dir, e.name);
     it.size = e.size;
     it.mtime = e.mtime;
+    it.atime = e.atime;
+    it.btime = e.btime;
     it.mode = e.mode;
+    it.uid = e.uid;
+    it.gid = e.gid;
     it.dir = e.dir;
     it.link = e.link;
     it.broken = e.broken;
@@ -230,25 +235,20 @@ ViewMode viewMode(const App& a) {
 
 void sortItems(App& a, std::vector<Item>& v) {
     const Settings& s = a.settings;
-    fsx::SortField f = s.sort == "size" ? fsx::SortField::Size
-                       : s.sort == "modified" ? fsx::SortField::Modified
-                       : s.sort == "kind" ? fsx::SortField::Kind
-                                          : fsx::SortField::Name;
-    bool desc = s.sortDesc;
     std::stable_sort(v.begin(), v.end(), [&](const Item& x, const Item& y) {
         if (s.foldersFirst && x.dir != y.dir) return x.dir;
-        int c = 0;
-        switch (f) {
-            case fsx::SortField::Name: c = fsx::naturalCompare(x.name, y.name); break;
-            case fsx::SortField::Size:
-                if (x.dir && y.dir) c = x.children < y.children ? -1 : x.children > y.children ? 1 : 0;
-                else c = x.size < y.size ? -1 : x.size > y.size ? 1 : 0;
-                break;
-            case fsx::SortField::Modified: c = x.mtime < y.mtime ? -1 : x.mtime > y.mtime ? 1 : 0; break;
-            case fsx::SortField::Kind: c = x.ext.compare(y.ext); c = c < 0 ? -1 : c > 0 ? 1 : 0; break;
-        }
+        int c = compareCells(x, y, s.sort);
         if (c == 0) c = fsx::naturalCompare(x.name, y.name);
-        return desc ? c > 0 : c < 0;
+        return s.sortDesc ? c > 0 : c < 0;
+    });
+}
+
+// Search results: no folders first, or "biggest first" would start with every folder.
+void sortSearch(App& a, Pane& p) {
+    if (p.search.sort.empty()) return;
+    std::stable_sort(p.items.begin(), p.items.end(), [&](const Item& x, const Item& y) {
+        int c = compareCells(x, y, p.search.sort);
+        return p.search.sortDesc ? c > 0 : c < 0;
     });
 }
 
@@ -331,10 +331,44 @@ void newTab(App& a, const std::string& path) {
 }
 
 void closeTab(App& a, int i) {
-    if (a.tabs.size() <= 1 || i < 0 || i >= int(a.tabs.size())) return;
+    if (i < 0 || i >= int(a.tabs.size())) return;
+    if (a.tabs.size() == 1) {  // closing the last tab closes the window, like a browser
+        a.quit = true;
+        return;
+    }
+    a.closedTabs.push_back(a.tabs[size_t(i)].panes[0].path);
+    if (a.closedTabs.size() > 20) a.closedTabs.erase(a.closedTabs.begin());
     a.tabs.erase(a.tabs.begin() + i);
     if (a.activeTab >= int(a.tabs.size())) a.activeTab = int(a.tabs.size()) - 1;
     else if (a.activeTab > i) --a.activeTab;
+}
+
+void reopenTab(App& a) {
+    while (!a.closedTabs.empty()) {
+        std::string path = a.closedTabs.back();
+        a.closedTabs.pop_back();
+        if (path != kTrashUri && !fsx::isDirectory(path)) continue;
+        newTab(a, path);
+        return;
+    }
+    toast(a, "No closed tab to reopen");
+}
+
+void moveTab(App& a, int dir) {
+    int to = a.activeTab + dir;
+    if (to < 0 || to >= int(a.tabs.size())) return;
+    std::swap(a.tabs[size_t(a.activeTab)], a.tabs[size_t(to)]);
+    a.activeTab = to;
+}
+
+void newWindow(App& a, const std::string& path) {
+    char exe[4096];
+    ssize_t n = readlink("/proc/self/exe", exe, sizeof exe);
+    std::string bin = n > 0 ? std::string(exe, size_t(n)) : "burrow";
+    size_t gone = bin.rfind(" (deleted)");  // updated while running: the new file has the same path
+    if (gone != std::string::npos) bin.resize(gone);
+    std::string err;
+    if (!fsx::spawnDetached({bin, path == kTrashUri ? a.home : path}, "", err)) toast(a, err, "", nullptr, true);
 }
 
 void toggleSplit(App& a) {
@@ -423,7 +457,7 @@ void reload(App& a, Pane& p) {
 
 void openItem(App& a, Pane& p, const Item& it, bool inNewTab) {
     if (it.trashIndex >= 0) {
-        toast(a, "Restore it first to open it", "Restore", [&a, &p] { restoreSelection(a, p); });
+        toast(a, "Restore it first to open it", "Restore", [&a] { restoreSelection(a, a.pane()); });
         return;
     }
     if (it.dir) {
@@ -442,7 +476,7 @@ void openItem(App& a, Pane& p, const Item& it, bool inNewTab) {
                                          mime == "application/vnd.appimage" || mime == "application/x-shellscript");
     if (program) {
         toast(a, "Burrow doesn't run programs. Open a terminal here to start it.", "Terminal",
-              [&a, &p] { openTerminalHere(a, p); });
+              [&a] { openTerminalHere(a, a.pane()); });
         return;
     }
     std::string err;
@@ -480,14 +514,16 @@ void selectAll(Pane& p) {
     for (auto& it : p.items) p.selected.insert(it.path);
 }
 
-void moveFocus(Pane& p, int delta, bool extend, int cols) {
+void moveFocus(Pane& p, int delta, bool extend, bool select) {
     if (p.items.empty()) return;
     int cur = -1;
     for (size_t i = 0; i < p.items.size(); ++i)
         if (p.items[i].path == p.focus) cur = int(i);
-    int next = cur < 0 ? (delta > 0 ? 0 : int(p.items.size()) - 1) : cur + delta;
+    int count = int(p.items.size());
+    // Without a cursor Down starts at the top and Up at the bottom, but Home (-count) still means the top.
+    bool jump = std::abs(delta) >= count;
+    int next = cur < 0 ? ((delta > 0) != jump ? 0 : count - 1) : cur + delta;
     next = std::clamp(next, 0, int(p.items.size()) - 1);
-    (void)cols;
     p.focus = p.items[size_t(next)].path;
     p.scrollToFocus = true;
     if (extend) {
@@ -497,10 +533,17 @@ void moveFocus(Pane& p, int delta, bool extend, int cols) {
             if (p.items[i].path == p.anchor) ai = int(i);
         p.selected.clear();
         for (int i = std::min(ai, next); i <= std::max(ai, next); ++i) p.selected.insert(p.items[size_t(i)].path);
-    } else {
+    } else if (select) {
         p.selected = {p.focus};
         p.anchor = p.focus;
     }
+}
+
+void invertSelection(Pane& p) {
+    std::set<std::string> now;
+    for (auto& it : p.items)
+        if (!p.selected.count(it.path)) now.insert(it.path);
+    p.selected.swap(now);
 }
 
 // ---- search ----
@@ -597,6 +640,13 @@ void frame(App& a) {
                 r.scope = (s.scope == 1 && p.path != kTrashUri) ? p.path : "";
                 r.content = s.contents;
                 r.limit = 600;
+                // Sorted by the index itself where it can: the 600 biggest of all matches, not of the best 600.
+                const std::string& by = s.sort;
+                if (!s.contents && !by.empty()) {
+                    r.sort = by == "name" ? burrow::SortKey::Name : by == "size" ? burrow::SortKey::Size
+                             : by == "modified" ? burrow::SortKey::Modified : burrow::SortKey::Relevance;
+                    r.desc = s.sortDesc;
+                }
                 s.gen = a.searcher.submit(r);
                 s.sentAt = a.now;
                 s.waiting = true;
@@ -641,6 +691,7 @@ void frame(App& a) {
                     }
                     s.total = items.size();
                 } else {
+                    bool stat = needsStat(a, p);
                     for (auto& r : ans.page.rows) {
                         Item it;
                         it.path = r.path;
@@ -653,11 +704,20 @@ void frame(App& a) {
                         it.hidden = r.flags & burrow::kFlagHidden;
                         it.kind = fsx::kindFor(it.name, it.dir);
                         it.ext = it.dir ? "" : fsx::extensionOf(it.name);
+                        fsx::FileEntry e;
+                        if (stat && fsx::statEntry(r.path, e)) {
+                            it.mode = e.mode;
+                            it.uid = e.uid;
+                            it.gid = e.gid;
+                            it.atime = e.atime;
+                            it.btime = e.btime;
+                        }
                         items.push_back(std::move(it));
                     }
                 }
                 bool firstPage = p.items.empty();
                 p.items = std::move(items);
+                sortSearch(a, p);
                 if (firstPage) p.shownAt = a.now;
             }
     }
@@ -686,8 +746,7 @@ void frame(App& a) {
         if (st == fsx::JobState::Cancelled) msg = "Stopped: " + j->title();
         if (undoable && st != fsx::JobState::Cancelled) {
             u.label = msg;
-            a.undo.push_back(u);
-            if (a.undo.size() > 50) a.undo.erase(a.undo.begin());
+            pushUndo(a, u);
             toast(a, msg, "Undo", [&a] { undoLast(a); }, false, 7.0);
         } else if (st != fsx::JobState::Failed) {
             toast(a, msg);

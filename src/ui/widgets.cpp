@@ -402,15 +402,15 @@ void logRow(const char* label, float y0, float y1, ImGuiWindow* host) {
 
 void setMenuRowLog(std::vector<MenuRowLog>* log) { gMenuLog = log; }
 
-bool menuItem(const char* label, Icon ic, const char* shortcut, bool enabled, bool danger, bool checked) {
+bool menuItem(const char* label, Icon ic, const char* shortcut, bool enabled, bool danger, bool checked, bool keepOpen) {
     const Palette& p = pal();
     float w = std::max(ImGui::GetContentRegionAvail().x, D(200));
     float h = menuRowH();
     ImVec2 pos = ImGui::GetCursorScreenPos();
     ImGui::PushID(label);
     if (!enabled) ImGui::BeginDisabled();
-    bool clicked = ImGui::InvisibleButton("##mi", ImVec2(w, h));
-    bool hov = ImGui::IsItemHovered();
+    bool clicked = ImGui::InvisibleButton("##mi", ImVec2(w, h), ImGuiButtonFlags_EnableNav);  // arrow keys + Enter
+    bool hov = ImGui::IsItemHovered() || (ImGui::IsItemFocused() && ImGui::GetIO().NavVisible);
     logRow(label, pos.y, pos.y + h, ImGui::GetCurrentWindow());
     if (!enabled) ImGui::EndDisabled();
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -423,7 +423,7 @@ bool menuItem(const char* label, Icon ic, const char* shortcut, bool enabled, bo
     if (shortcut) textMid(dl, pos.x + w - D(10) - sw, pos.y, pos.y + h, p.muted, shortcut, Weight::Regular, sz::small);
     if (enabled) handCursor();
     ImGui::PopID();
-    if (clicked && enabled) ImGui::CloseCurrentPopup();
+    if (clicked && enabled && !keepOpen) ImGui::CloseCurrentPopup();
     return clicked && enabled;
 }
 
@@ -528,7 +528,10 @@ void menuSeparator() {
     hline(ImGui::GetWindowDrawList(), pos.x + D(6), pos.x + w - D(6), pos.y + D(4), pal().borderSoft);
 }
 
-void endMenu() { ImGui::EndPopup(); }
+void endMenu() {
+    ImGui::NavMoveRequestTryWrapping(ImGui::GetCurrentWindow(), ImGuiNavMoveFlags_LoopY);  // Up on the first row goes to the last
+    ImGui::EndPopup();
+}
 
 // ---- dialogs ----
 
@@ -540,7 +543,7 @@ bool beginDialog(const char* id, const char* title, float wDp, bool* open, Icon 
     float w = std::min(D(wDp), io.DisplaySize.x - D(24));
     ImGui::SetNextWindowSize(ImVec2(w, 0), ImGuiCond_Always);
     ImGui::SetNextWindowSizeConstraints(ImVec2(w, 0), ImVec2(w, io.DisplaySize.y - D(32)));
-    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.45f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));  // centred: a full-height dialog must not run off the top
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(D(20), D(18)));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, D(14));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);

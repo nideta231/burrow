@@ -214,7 +214,7 @@ void commitRename(App& a, Pane& p) {
     u.kind = UndoStep::Rename;
     u.pairs = {{from, to}};
     u.label = "Renamed to \"" + name + "\"";
-    a.undo.push_back(u);
+    pushUndo(a, u);
     p.selectAfterLoad = to;
     p.selected = {to};
     p.focus = to;
@@ -287,7 +287,7 @@ void createNamed(App& a) {
     u.kind = UndoStep::Create;
     u.pairs = {{"", path}};
     u.label = "Created \"" + name + "\"";
-    a.undo.push_back(u);
+    pushUndo(a, u);
     p.selectAfterLoad = path;
     reload(a, p);
     if (!a.selftest) a.searcher.touch(d.nameDir);
@@ -328,6 +328,12 @@ void dropOnto(App& a, const std::vector<std::string>& paths, const std::string& 
     a.jobs.start(copy ? fsx::JobKind::Copy : fsx::JobKind::Move, paths, folder);
 }
 
+void pushUndo(App& a, UndoStep u) {
+    a.undo.push_back(std::move(u));
+    if (a.undo.size() > 50) a.undo.erase(a.undo.begin());
+    a.redo.clear();
+}
+
 void undoLast(App& a) {
     // A job still running isn't on the undo stack yet: undoing now would undo the step before it.
     if (a.jobs.anyActive()) {
@@ -346,6 +352,9 @@ void undoLast(App& a) {
         if (t.action == "Undo" && t.until > a.now) t.until = a.now;
     std::string err;
     size_t done = 0;
+    UndoStep back = u;  // what redo needs to do it again
+    if (u.kind != UndoStep::Rename && u.kind != UndoStep::Move) back.trashed.clear();
+    if (u.kind == UndoStep::Trash) back.pairs.clear();
     switch (u.kind) {
         case UndoStep::Rename:
         case UndoStep::Move:
@@ -359,22 +368,77 @@ void undoLast(App& a) {
             // Undoing a copy never destroys data for good: the copies go to the Trash.
             for (auto& pr : u.pairs) {
                 fsx::TrashItem ti;
-                if (!pr.second.empty() && fsx::trashPath(pr.second, ti, err)) ++done;
+                if (pr.second.empty() || !fsx::trashPath(pr.second, ti, err)) continue;
+                ++done;
+                back.trashed.push_back(ti);
             }
             break;
         case UndoStep::Trash:
             for (auto& t : u.trashed) {
                 std::string to;
-                if (fsx::restoreItem(t, to, err)) ++done;
+                if (!fsx::restoreItem(t, to, err)) continue;
+                ++done;
+                back.pairs.push_back({to, ""});
             }
             break;
     }
+    if (done) a.redo.push_back(back);
     if (!err.empty()) toast(a, "Undo was partial: " + err, "", nullptr, true);
     else toast(a, "Undone: " + u.label);
     for (auto& t : a.tabs)
         for (auto& p : t.panes) {
             if (!p.path.empty()) reload(a, p);
             if (p.usage && done) p.usage->stale = true;  // files came back (or moved) behind the disk usage view's back
+        }
+    a.trashCount = fsx::trashCount();
+}
+
+void redoLast(App& a) {
+    if (a.jobs.anyActive()) {
+        toast(a, "Wait for the current file operation to finish, then redo");
+        return;
+    }
+    if (!a.jobs.jobs().empty()) frame(a);
+    if (a.redo.empty()) {
+        toast(a, "Nothing to redo");
+        return;
+    }
+    UndoStep r = a.redo.back();
+    a.redo.pop_back();
+    UndoStep u = r;
+    u.pairs.clear();
+    u.trashed.clear();
+    std::string err;
+    switch (r.kind) {
+        case UndoStep::Rename:
+        case UndoStep::Move:
+            for (auto& pr : r.pairs) {
+                if (pr.second.empty()) continue;
+                if (fsx::exists(pr.second)) err = "\"" + fsx::baseName(pr.second) + "\" already exists there";  // never overwrite
+                else if (fsx::moveTree(pr.first, pr.second, nullptr, err)) u.pairs.push_back(pr);
+            }
+            break;
+        case UndoStep::Copy:
+        case UndoStep::Create:
+            for (auto& t : r.trashed) {  // undoing put the copies in the Trash
+                std::string to;
+                if (fsx::restoreItem(t, to, err)) u.pairs.push_back({"", to});
+            }
+            break;
+        case UndoStep::Trash:
+            for (auto& pr : r.pairs) {
+                fsx::TrashItem ti;
+                if (fsx::trashPath(pr.first, ti, err)) u.trashed.push_back(ti);
+            }
+            break;
+    }
+    if (!u.pairs.empty() || !u.trashed.empty()) a.undo.push_back(u);
+    if (!err.empty()) toast(a, "Redo was partial: " + err, "", nullptr, true);
+    else toast(a, "Redone: " + u.label, "Undo", [&a] { undoLast(a); });
+    for (auto& t : a.tabs)
+        for (auto& p : t.panes) {
+            if (!p.path.empty()) reload(a, p);
+            if (p.usage) p.usage->stale = true;
         }
     a.trashCount = fsx::trashCount();
 }

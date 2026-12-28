@@ -6,6 +6,19 @@
 - Fixed: files dropped from another app were ignored, or landed later in whatever folder the pointer passed;
   they are now copied to the folder under the pointer (list, sidebar, tabs or path bar), which lights up first
 - Esc cancels a drag; the folder row under a drag is highlighted
+- Fixed: opening a new tab (Ctrl+T, middle click, menus) could crash the window
+- Table columns: drag an edge to resize (double-click fits), drag a header to reorder, right-click (or long press) it to
+  show or hide columns. New: Extension, Created, Accessed, Permissions, Owner, Group, and Location in search and Trash.
+  A table wider than the window scrolls sideways; folders, search and Trash each remember their own layout
+- Sort by any column; search results can be sorted too
+- Redo (Ctrl+Y, Ctrl+Shift+Z) for copy, move, rename, create and Trash
+- New shortcuts: new window (Ctrl+N), reopen tab (Ctrl+Shift+T), Ctrl+PageUp/PageDown and Alt+1…9 for tabs, invert
+  selection (Ctrl+Shift+A), Ctrl+arrows and Ctrl+Space, duplicate (Ctrl+Shift+D), copy path (Ctrl+Shift+C), new file
+  (Ctrl+Alt+N), "/" to search, F6 and Alt+D for the path, F10 for the menu, Tab for the other pane, Ctrl+Q.
+  Ctrl+W on the last tab closes the window. F1 lists them all
+- Menus work with the arrow keys and Enter
+- Fixed: Home jumped to the last file when nothing was selected
+- Fixed: a file created right after its new folder could be missing from search until the next sweep
 
 ## 0.1.2 (2026-12-25)
 

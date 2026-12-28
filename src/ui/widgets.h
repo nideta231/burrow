@@ -53,7 +53,7 @@ void focusInput(const char* id);  // focus that input next frame
 void openMenu(const char* id);
 bool beginMenu(const char* id, float minWDp = 220);
 bool menuItem(const char* label, Icon ic = Icon::None, const char* shortcut = nullptr, bool enabled = true,
-              bool danger = false, bool checked = false);
+              bool danger = false, bool checked = false, bool keepOpen = false);
 bool menuSub(const char* label, Icon ic = Icon::None);  // a row that opens a nested menu (BeginMenu), same height as menuItem
 float menuRowH();  // height of one menuItem / menuSub row in px
 void menuSubEnd();

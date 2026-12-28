@@ -13,6 +13,7 @@ void drawPane(App& a, Tab& t, int index, float x0, float y0, float x1, float y1)
 void drawPreview(App& a, float x0, float y0, float x1, float y1);           // preview.cpp
 void drawUsage(App& a, Tab& t, int index, float x0, float y0, float x1, float y1);  // usage.cpp
 void drawDialogs(App& a);                                                   // dialogs.cpp
+void columnMenuItems(App& a, Pane& p);                                      // fileview.cpp
 void drawItemMenu(App& a);                                                  // fileview.cpp
 bool handleShortcuts(App& a);                                               // shell.cpp
 void drawDragGhost(App& a);                                                 // dnd.cpp

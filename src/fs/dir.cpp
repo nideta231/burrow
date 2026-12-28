@@ -15,33 +15,39 @@
 namespace burrow::fs {
 
 namespace {
-void fill(FileEntry& e, const struct stat& st) {
-    e.size = S_ISDIR(st.st_mode) ? 0 : uint64_t(st.st_size);
-    e.mtime = int64_t(st.st_mtime);
-    e.mode = st.st_mode;
-    e.uid = st.st_uid;
-    e.gid = st.st_gid;
-    e.dir = S_ISDIR(st.st_mode);
+// statx instead of stat: same cost, and it also knows when a file was created.
+bool look(int dirfd, const char* path, bool follow, struct statx& st) {
+    return statx(dirfd, path, (follow ? 0 : AT_SYMLINK_NOFOLLOW) | AT_NO_AUTOMOUNT, STATX_BASIC_STATS | STATX_BTIME, &st) == 0;
 }
-}  // namespace
 
-bool statEntry(const std::string& path, FileEntry& e) {
-    struct stat st;
-    if (lstat(path.c_str(), &st) != 0) return false;
-    e.name = baseName(path);
+bool describe(int dirfd, const char* path, FileEntry& e) {
+    struct statx st;
+    if (!look(dirfd, path, false, st)) return false;
     e.hidden = !e.name.empty() && e.name[0] == '.';
-    e.link = S_ISLNK(st.st_mode);
-    fill(e, st);
+    e.link = S_ISLNK(st.stx_mode);
+    e.dir = S_ISDIR(st.stx_mode);
+    e.size = e.dir ? 0 : uint64_t(st.stx_size);
+    e.mtime = int64_t(st.stx_mtime.tv_sec);
+    e.atime = int64_t(st.stx_atime.tv_sec);
+    e.btime = st.stx_mask & STATX_BTIME ? int64_t(st.stx_btime.tv_sec) : 0;
+    e.mode = st.stx_mode;
+    e.uid = st.stx_uid;
+    e.gid = st.stx_gid;
     if (e.link) {
-        struct stat t;
-        if (stat(path.c_str(), &t) == 0) {
-            e.dir = S_ISDIR(t.st_mode);
-            e.size = e.dir ? 0 : uint64_t(t.st_size);
+        if (look(dirfd, path, true, st)) {
+            e.dir = S_ISDIR(st.stx_mode);
+            e.size = e.dir ? 0 : uint64_t(st.stx_size);
         } else {
             e.broken = true;
         }
     }
     return true;
+}
+}  // namespace
+
+bool statEntry(const std::string& path, FileEntry& e) {
+    e.name = baseName(path);
+    return describe(AT_FDCWD, path.c_str(), e);
 }
 
 bool listDir(const std::string& path, Listing& out) {
@@ -67,22 +73,9 @@ bool listDir(const std::string& path, Listing& out) {
     while (dirent* de = readdir(d)) {
         const char* n = de->d_name;
         if (n[0] == '.' && (n[1] == 0 || (n[1] == '.' && n[2] == 0))) continue;
-        struct stat st;
-        if (fstatat(fd, n, &st, AT_SYMLINK_NOFOLLOW) != 0) continue;
         FileEntry e;
         e.name = n;
-        e.hidden = n[0] == '.';
-        e.link = S_ISLNK(st.st_mode);
-        fill(e, st);
-        if (e.link) {
-            struct stat t;
-            if (fstatat(fd, n, &t, 0) == 0) {
-                e.dir = S_ISDIR(t.st_mode);
-                e.size = e.dir ? 0 : uint64_t(t.st_size);
-            } else {
-                e.broken = true;
-            }
-        }
+        if (!describe(fd, n, e)) continue;
         out.entries.push_back(std::move(e));
     }
     closedir(d);

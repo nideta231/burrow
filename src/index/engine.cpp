@@ -301,7 +301,12 @@ void Engine::keeperLoop() {
         // After the rescans above the index knows the new folders, so their subfolders can be watched too.
         std::vector<std::pair<std::string, int>> fresh;
         fresh.swap(newDirs_);
-        for (auto& [path, depth] : fresh) addWatch(path, depth);
+        for (auto& [path, depth] : fresh) {
+            addWatch(path, depth);
+            // Files made between the rescan above and this watch raised no event: look once more.
+            std::lock_guard<std::mutex> lk(wakeMu_);
+            dirty_.insert(path);
+        }
         uint32_t now = nowSeconds();
         if (now - lastSweep_ >= uint32_t(cfg_.sweepSeconds)) {
             bool deep = now - lastDeep_ >= uint32_t(cfg_.deepSweepSeconds);

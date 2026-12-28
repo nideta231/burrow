@@ -14,6 +14,7 @@ struct FileEntry {
     int64_t mtime = 0;
     uint32_t mode = 0;
     uint32_t uid = 0, gid = 0;
+    int64_t atime = 0, btime = 0;  // last read; created (0 = the drive does not record it)
     bool dir = false;      // a folder, or a link to one
     bool link = false;     // symbolic link
     bool broken = false;   // link to nothing

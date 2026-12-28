@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "app/columns.h"
 #include "app/ui.h"
 #include "cli.h"
 #include "core/loop.h"
@@ -130,6 +131,9 @@ int main(int argc, char** argv) {
     io.IniFilename = nullptr;
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     io.ConfigInputTextCursorBlink = true;
+    // Ctrl+Tab switches Burrow's tabs: turn off ImGui's own window switcher on the same keys.
+    ImGui::GetCurrentContext()->ConfigNavWindowingKeyNext = 0;
+    ImGui::GetCurrentContext()->ConfigNavWindowingKeyPrev = 0;
     ui::initFonts();
     ImGui_ImplSDL3_InitForOpenGL(boot.window, boot.gl);
     if (!glBackendInit(boot.backend, boot.glsl)) {
@@ -218,6 +222,16 @@ int main(int argc, char** argv) {
                     for (auto& t : a.toasts) std::fprintf(f, "%s | ", t.text.c_str());
                     std::fprintf(f, "\ndrag=%s external=%d system=%d foreign=%d hover=%d target=%s\n", a.dragging.c_str(), int(a.dragExternal),
                                  int(a.dragSystem), int(a.dragForeign), int(a.dropHover), a.dropTarget.c_str());
+                    std::fprintf(f, "tabs=%zu tab=%d redo=%zu split=%d active=%d menu=%d typing=%d pathedit=%d\nfocus=%s\n", a.tabs.size(), a.activeTab,
+                                 a.redo.size(), int(a.tab().split), a.tab().active,
+                                 int(ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)), int(ImGui::GetIO().WantTextInput), int(a.pathEditing),
+                                 p.focus.c_str());
+                    std::fprintf(f, "sort=%s %d searchsort=%s %d first=%s\n", a.settings.sort.c_str(), int(a.settings.sortDesc), p.search.sort.c_str(),
+                                 int(p.search.sortDesc), p.items.empty() ? "" : p.items[0].name.c_str());
+                    std::fprintf(f, "columns=%s|%s|%s\n", a.settings.columns.c_str(), a.settings.columnsSearch.c_str(), a.settings.columnsTrash.c_str());
+                    std::fprintf(f, "header=%.0f", p.headerY);
+                    for (auto& b : p.headerBoxes) std::fprintf(f, " %s:%.0f:%.0f", app::colDef(app::Col(int(b[0]))).id, b[1], b[2]);
+                    std::fprintf(f, "\n");
                     if (p.usage) {
                         const app::UsageView& u = *p.usage;
                         bool done = u.scan && u.scan->done && u.scan->error.empty();

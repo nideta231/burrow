@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "app/columns.h"
 #include "app/ui.h"
 #include "fs/fmt.h"
 #include "fs/places.h"
@@ -276,8 +277,10 @@ void drawToolbar(App& a, float x0, float y0, float x1) {
     ImGui::SetNextWindowPos(ImVec2(moreX1, moreY1 + D(4)), ImGuiCond_Appearing, ImVec2(1, 0));
     if (beginMenu("main_menu", 250)) {
         if (menuItem("New tab", Icon::Tab, "Ctrl+T")) newTab(a, p.path == kTrashUri ? a.home : p.path);
+        if (menuItem("New window", Icon::OpenInNew, "Ctrl+N")) newWindow(a, p.path);
+        if (!a.closedTabs.empty() && menuItem("Reopen closed tab", Icon::History, "Ctrl+Shift+T")) reopenTab(a);
         if (menuItem("New folder", Icon::CreateNewFolder, "Ctrl+Shift+N", !p.search.active && p.path != kTrashUri)) startNewFolder(a, p, false);
-        if (menuItem("New file", Icon::NoteAdd, nullptr, !p.search.active && p.path != kTrashUri)) startNewFolder(a, p, true);
+        if (menuItem("New file", Icon::NoteAdd, "Ctrl+Alt+N", !p.search.active && p.path != kTrashUri)) startNewFolder(a, p, true);
         menuSeparator();
         if (phone) {
             if (menuSub("View", Icon::GridView)) {
@@ -288,15 +291,13 @@ void drawToolbar(App& a, float x0, float y0, float x1) {
             }
         }
         if (menuSub("Sort by", Icon::Sort)) {
-            struct S {
-                const char* id;
-                const char* label;
-            } sorts[] = {{"name", "Name"}, {"size", "Size"}, {"modified", "Modified"}, {"kind", "Type"}};
-            for (auto& s : sorts)
+            for (auto& s : colDefs()) {
+                if (!colAvailable(p, s.col) || s.col == Col::Location) continue;
                 if (menuItem(s.label, Icon::None, nullptr, true, false, a.settings.sort == s.id)) {
                     a.settings.sort = s.id;
                     applyView(a);
                 }
+            }
             menuSeparator();
             if (menuItem("Ascending", Icon::None, nullptr, true, false, !a.settings.sortDesc)) {
                 a.settings.sortDesc = false;
@@ -313,6 +314,10 @@ void drawToolbar(App& a, float x0, float y0, float x1) {
             }
             menuSubEnd();
         }
+        if (!phone && (p.search.active || viewMode(a) == ViewMode::Details) && menuSub("Columns", Icon::TableChart)) {
+            columnMenuItems(a, p);
+            menuSubEnd();
+        }
         if (menuItem("Show hidden files", Icon::Visibility, "Ctrl+H", true, false, a.settings.showHidden)) {
             a.settings.showHidden = !a.settings.showHidden;
             applyView(a);
@@ -326,6 +331,7 @@ void drawToolbar(App& a, float x0, float y0, float x1) {
         }
         if (menuItem("Open terminal here", Icon::Terminal, "F4")) openTerminalHere(a, p);
         if (menuItem("Undo", Icon::Undo, "Ctrl+Z", !a.undo.empty())) undoLast(a);
+        if (menuItem("Redo", Icon::Redo, "Ctrl+Y", !a.redo.empty())) redoLast(a);
         menuSeparator();
         if (menuItem("Settings", Icon::Settings, "Ctrl+,")) a.dlg.settingsOpen = true;
         if (menuItem("Keyboard shortcuts", Icon::Keyboard, "F1")) a.dlg.helpOpen = true;
@@ -703,13 +709,18 @@ bool handleShortcuts(App& a) {
         return true;
     }
     // These work even while typing in the search box.
-    if (ctrl && key(ImGuiKey_F)) {
+    if ((ctrl && key(ImGuiKey_F)) || (!ctrl && !alt && !shift && !typing && !modal && (key(ImGuiKey_Slash) || key(ImGuiKey_KeypadDivide)))) {
         startSearch(a, p);
         return true;
     }
-    if (ctrl && key(ImGuiKey_L)) {
+    bool plain = !ctrl && !alt && !typing && !modal;
+    if ((ctrl && key(ImGuiKey_L)) || (alt && key(ImGuiKey_D)) || (key(ImGuiKey_F6) && !modal)) {
         a.pathEditing = true;
         a.pathText = fsx::tildePath(p.path, a.home);
+        return true;
+    }
+    if (ctrl && shift && key(ImGuiKey_T) && !modal) {
+        reopenTab(a);
         return true;
     }
     if (ctrl && key(ImGuiKey_T) && !modal) {
@@ -717,11 +728,38 @@ bool handleShortcuts(App& a) {
         return true;
     }
     if (ctrl && key(ImGuiKey_W) && !modal) {
-        if (a.tabs.size() > 1) closeTab(a, a.activeTab);
+        if (shift) a.quit = true;
+        else closeTab(a, a.activeTab);
         return true;
     }
-    if (ctrl && key(ImGuiKey_Tab) && a.tabs.size() > 1) {
-        a.activeTab = (a.activeTab + (shift ? int(a.tabs.size()) - 1 : 1)) % int(a.tabs.size());
+    if (ctrl && key(ImGuiKey_Q)) {
+        a.quit = true;
+        return true;
+    }
+    if (ctrl && !shift && !alt && key(ImGuiKey_N) && !modal) {
+        newWindow(a, p.path);
+        return true;
+    }
+    int nt = int(a.tabs.size());
+    if (ctrl && shift && !modal && (key(ImGuiKey_PageUp) || key(ImGuiKey_PageDown))) {
+        moveTab(a, key(ImGuiKey_PageUp) ? -1 : 1);
+        return true;
+    }
+    if (ctrl && !modal && (key(ImGuiKey_Tab) || key(ImGuiKey_PageUp) || key(ImGuiKey_PageDown))) {
+        bool back = key(ImGuiKey_PageUp) || (shift && key(ImGuiKey_Tab));
+        a.activeTab = (a.activeTab + (back ? nt - 1 : 1)) % nt;
+        return true;
+    }
+    if (alt && !ctrl && !modal)
+        for (int i = 0; i < 9; ++i)
+            if (key(ImGuiKey(ImGuiKey_1 + i))) {
+                a.activeTab = i == 8 ? nt - 1 : std::min(i, nt - 1);  // Alt+9 = last tab, like browsers
+                return true;
+            }
+    // Split view: Tab goes to the other pane.
+    if (plain && a.tab().split && key(ImGuiKey_Tab)) {
+        a.tab().active ^= 1;
+        ImGui::NavMoveRequestCancel();  // or ImGui moves on to the next text box
         return true;
     }
     if (typing || modal) return false;
@@ -746,10 +784,18 @@ bool handleShortcuts(App& a) {
         a.settings.showHidden = !a.settings.showHidden;
         applyView(a);
         toast(a, a.settings.showHidden ? "Showing hidden files" : "Hiding hidden files");
-    } else if (ctrl && key(ImGuiKey_A)) selectAll(p);
+    } else if (ctrl && shift && key(ImGuiKey_A)) invertSelection(p);
+    else if (ctrl && key(ImGuiKey_A)) selectAll(p);
+    else if (key(ImGuiKey_F10) && !shift) a.mainMenuReq = true;
+    else if (ctrl && shift && key(ImGuiKey_C)) copyPathToClipboard(a, p);
+    else if (ctrl && shift && key(ImGuiKey_D)) duplicateSelection(a, p);
+    else if (ctrl && alt && key(ImGuiKey_N)) startNewFolder(a, p, true);
+    else if (ctrl && key(ImGuiKey_Insert)) copySelection(a, false);
+    else if (shift && key(ImGuiKey_Insert)) paste(a, p);
     else if (ctrl && key(ImGuiKey_C)) copySelection(a, false);
     else if (ctrl && key(ImGuiKey_X)) copySelection(a, true);
     else if (ctrl && key(ImGuiKey_V)) paste(a, p);
+    else if (ctrl && (key(ImGuiKey_Y) || (shift && key(ImGuiKey_Z)))) redoLast(a);
     else if (ctrl && key(ImGuiKey_Z)) undoLast(a);
     else if (ctrl && shift && key(ImGuiKey_N)) startNewFolder(a, p, false);
     else if (ctrl && key(ImGuiKey_D)) bookmarkToggle(a, p.path);

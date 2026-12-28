@@ -439,7 +439,7 @@ void batchDialog(App& a) {
         }
         u.label = "Renamed " + fsx::plural(ok, "item", "items");
         if (ok) {
-            a.undo.push_back(u);
+            pushUndo(a, u);
             toast(a, u.label, "Undo", [&a] { undoLast(a); });
         }
         if (!err.empty()) toast(a, err, "", nullptr, true);
@@ -699,28 +699,30 @@ void settingsDialog(App& a) {
 void helpDialog(App& a) {
     Dialogs& d = a.dlg;
     if (!syncOpen("dlg_help", d.helpOpen)) return;
-    if (!beginDialog("dlg_help", "Keyboard shortcuts", 620, &d.helpOpen, Icon::Keyboard)) return;
+    if (!beginDialog("dlg_help", "Keyboard shortcuts", 700, &d.helpOpen, Icon::Keyboard)) return;
     const Palette& p = pal();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     struct K {
         const char* keys;
         const char* what;
     };
-    static const K left[] = {{"Ctrl F", "Search everything"}, {"Ctrl L", "Type a path"}, {"Ctrl I", "Filter this folder"},
+    static const K left[] = {{"Ctrl F, /", "Search everything"}, {"Ctrl L, F6", "Type a path"}, {"Ctrl I", "Filter this folder"},
                              {"Alt ← / →", "Back / forward"}, {"Alt ↑, Backspace", "Up one folder"}, {"Alt Home", "Home"},
-                             {"Ctrl T / W", "New / close tab"}, {"Ctrl Tab", "Next tab"}, {"F3", "Split view"},
-                             {"F9 / F11", "Sidebar / preview"}, {"Ctrl 1 2 3", "Details, icons, compact"}, {"Ctrl + / −", "Bigger / smaller"},
-                             {"Ctrl U", "Disk usage of this folder"}};
-    static const K right[] = {{"Enter", "Open"}, {"F2", "Rename (several: batch)"}, {"Ctrl C / X / V", "Copy / cut / paste"},
-                              {"Delete", "Move to Trash"}, {"Shift Delete", "Delete forever"}, {"Ctrl Z", "Undo"},
-                              {"Ctrl Shift N", "New folder"}, {"Ctrl A", "Select all"}, {"Ctrl H", "Hidden files"},
-                              {"Ctrl D", "Bookmark folder"}, {"F4", "Terminal here"}, {"Alt Enter", "Properties"},
-                              {"Backspace", "Disk usage: zoom out"}};
+                             {"Ctrl N", "New window"}, {"Ctrl T / W", "New / close tab"}, {"Ctrl Shift T", "Reopen closed tab"},
+                             {"Ctrl Tab, PgUp/Dn", "Next / previous tab"}, {"Alt 1…9", "Go to a tab"}, {"F3, Tab", "Split view, other pane"},
+                             {"F9 / F11", "Sidebar / preview"}, {"F10", "Menu"}, {"Ctrl 1 2 3", "Details, icons, compact"},
+                             {"Ctrl + / −", "Bigger / smaller"}, {"Ctrl H", "Hidden files"}, {"F5", "Reload"}};
+    static const K right[] = {{"Enter", "Open (Ctrl: in a new tab)"}, {"F2", "Rename (several: batch)"}, {"Ctrl C / X / V", "Copy / cut / paste"},
+                              {"Ctrl Shift D", "Duplicate"}, {"Ctrl Shift C", "Copy the path"}, {"Delete", "Move to Trash"},
+                              {"Shift Delete", "Delete forever"}, {"Ctrl Z / Y", "Undo / redo"}, {"Ctrl Shift N", "New folder"},
+                              {"Ctrl Alt N", "New file"}, {"Ctrl A", "Select all"}, {"Ctrl Shift A", "Invert the selection"},
+                              {"Ctrl ↑ ↓, Space", "Pick items one by one"}, {"Ctrl D", "Bookmark folder"}, {"Shift F10", "Menu of the selection"},
+                              {"F4", "Terminal here"}, {"Ctrl U", "Disk usage"}, {"Alt Enter", "Properties"}};
     float x = cursorX(), y = cursorY(), w = contentW();
     float colW = (w - D(20)) * 0.5f;
     auto col = [&](const K* ks, size_t n, float cx) {
         for (size_t i = 0; i < n; ++i) {
-            float ry = y + i * D(28);
+            float ry = y + i * D(26);
             float kw = textWidth(ks[i].keys, Weight::Semi, sz::small) + D(14);
             rect(dl, cx, ry, cx + kw, ry + D(22), p.surface2, 6);
             ui::frame(dl, cx, ry, cx + kw, ry + D(22), p.border, 6);
@@ -728,9 +730,17 @@ void helpDialog(App& a) {
             textMid(dl, cx + std::max(kw, D(120)) + D(10), ry, ry + D(22), p.text2, ks[i].what, Weight::Regular, sz::small, colW - D(130));
         }
     };
-    col(left, 13, x);
-    col(right, 13, x + colW + D(20));
-    advance(13 * D(28) + D(6));
+    if (w < D(520)) {  // phones: one column, or every description ends in "…"
+        colW = w;
+        col(left, 18, x);
+        y += 18 * D(26) + D(10);
+        col(right, 18, x);
+        advance(36 * D(26) + D(16));
+    } else {
+        col(left, 18, x);
+        col(right, 18, x + colW + D(20));
+        advance(18 * D(26) + D(6));
+    }
     para("Search tricks: ext:pdf  size:>100mb  dm:week  *.png  in:~/Work  a | b  !word  \"exact\"  content:\"text\"", p.muted, sz::small);
     endDialog();
 }

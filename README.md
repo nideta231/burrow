@@ -68,6 +68,7 @@ only re-reads folders that changed. The full write-up, including where plocate w
 
 **Browse and manage**
 - Details, icons and compact views with natural sort; tabs, split view, and a preview pane with a text peek
+- Table columns you can resize, reorder, show, hide and sort by, remembered for folders, search and the Trash
 - Thumbnails for images, video and PDF, in the shared freedesktop cache that Dolphin and Nautilus also use
 - Copy and move with progress, pause and stop, conflict choices (skip, replace or merge, keep both) and **undo**
 - The shared freedesktop Trash with restore; delete forever only after a confirmation

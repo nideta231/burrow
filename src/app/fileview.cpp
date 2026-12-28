@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "app/columns.h"
 #include "app/ui.h"
 #include "fs/archive.h"
 #include "fs/fmt.h"
@@ -21,53 +22,6 @@ using namespace ui;
 namespace fsx = burrow::fs;
 
 namespace {
-
-struct Cols {
-    float name0, name1, folder0, folder1, size0, size1, mod0, mod1, kind0, kind1;
-    bool showFolder, showSize, showMod, showKind;
-};
-
-Cols columns(const Pane& p, float x0, float x1) {
-    Cols c{};
-    float w = x1 - x0;
-    bool search = p.search.active;
-    c.showKind = !search && w > D(700);
-    c.showMod = w > D(470);
-    c.showSize = w > D(340);
-    c.showFolder = search && w > D(560);
-    float r = x1 - D(14);
-    if (c.showKind) { c.kind1 = r; c.kind0 = r - D(110); r = c.kind0 - D(8); }
-    if (c.showMod) { c.mod1 = r; c.mod0 = r - D(132); r = c.mod0 - D(8); }
-    if (c.showSize) { c.size1 = r; c.size0 = r - D(82); r = c.size0 - D(12); }
-    c.name0 = x0 + D(14);
-    if (c.showFolder) {
-        float total = r - c.name0;
-        c.name1 = c.name0 + total * 0.55f;
-        c.folder0 = c.name1 + D(12);
-        c.folder1 = r;
-    } else {
-        c.name1 = r;
-    }
-    return c;
-}
-
-std::string sizeText(const Item& it) {
-    if (it.dir) return it.children < 0 ? "" : fsx::plural(uint64_t(it.children), "item", "items");
-    return fsx::formatBytes(it.size);
-}
-
-std::string kindText(const Item& it) {
-    if (it.dir) return "Folder";
-    if (it.link && it.broken) return "Broken link";
-    std::string k = fsx::kindLabel(it.kind);
-    if (!it.ext.empty() && it.kind != fsx::FileKind::Folder) {
-        std::string e = it.ext;
-        for (char& ch : e) ch = char(std::toupper((unsigned char)ch));
-        if (it.kind == fsx::FileKind::Other) return e + " file";
-        return e + " " + (k == "PDF" ? "document" : k);
-    }
-    return k;
-}
 
 IconStyle styleFor(App& a, const Item& it) {
     IconStyle s;
@@ -154,6 +108,7 @@ void handleRow(App& a, Pane& p, int pane, const Item& it, const RowHit& h) {
     ImGuiIO& io = ImGui::GetIO();
     static std::string pendingSelectOnly;
     if (h.pressed || h.rightClicked || h.middleClicked || h.longPressed) {
+        a.keyCursor = false;
         a.tab().active = pane;
         if (!p.renaming.empty() && p.renaming != it.path) commitRename(a, p);
     }
@@ -218,7 +173,7 @@ void drawRowBackground(App& a, Pane& p, ImDrawList* dl, const Item& it, float x0
     if (drop) bg = c.accentSoft;
     if (bg) rect(dl, x0, y0, x1, y1, bg, 7);
     if (drop) ui::frame(dl, x0, y0, x1, y1, c.accent, 7, 1.5f);
-    if (p.focus == it.path && ImGui::GetIO().NavVisible && activePane)
+    if (p.focus == it.path && (ImGui::GetIO().NavVisible || a.keyCursor) && activePane)
         ui::frame(dl, x0, y0, x1, y1, withAlpha(c.accent, 0.6f), 7, 1.0f);
     if (a.clipboardCut && std::count(a.clipboard.begin(), a.clipboard.end(), it.path)) rect(dl, x0, y0, x1, y1, withAlpha(c.bg, 0.45f), 7);
 }
@@ -367,62 +322,254 @@ void drawEmpty(App& a, Pane& p, float x0, float y0, float x1, float y1) {
     }
 }
 
-void drawHeader(App& a, Pane& p, const Cols& c, float x0, float y0, float x1, float h) {
+// Widest cell of a column, in dp (double-click on its edge, "Size to fit").
+float fitWidth(const App& a, const Pane& p, Col col) {
+    float w = textWidth(colLabel(p, col), Weight::Semi, sz::caption) + D(20);
+    size_t n = std::min<size_t>(p.items.size(), 5000);
+    for (size_t i = 0; i < n; ++i) w = std::max(w, textWidth(cellText(a, p, p.items[i], col), Weight::Regular, sz::body));
+    if (col == Col::Name) w += D(20.0f * a.settings.zoom + 14);
+    return std::clamp(w / gS + 4, 48.0f, 900.0f);
+}
+
+// Automatic widths become the widths on screen, so the edge being dragged stays under the pointer.
+std::vector<ColSpec> frozenSpecs(const App& a, const Pane& p, const Cols& c) {
+    std::vector<ColSpec> v = columnSpecs(a, p);
+    v.resize(std::min(v.size(), c.boxes.size()));
+    for (size_t i = 0; i < v.size(); ++i) v[i].width = (c.boxes[i].x1 - c.boxes[i].x0) / gS;
+    return v;
+}
+
+void sortBy(App& a, Pane& p, Col col) {
+    const ColDef& d = colDef(col);
+    if (!p.search.active) {
+        if (a.settings.sort == d.id) a.settings.sortDesc = !a.settings.sortDesc;
+        else {
+            a.settings.sort = d.id;
+            a.settings.sortDesc = d.descFirst;
+        }
+        a.settings.save();
+        applyView(a);
+        return;
+    }
+    // Search results: a third click goes back to "best match first".
+    SearchState& s = p.search;
+    if (s.sort != d.id) {
+        s.sort = d.id;
+        s.sortDesc = d.descFirst;
+    } else if (s.sortDesc == d.descFirst) {
+        s.sortDesc = !s.sortDesc;
+    } else if (!s.contents) {
+        s.sort.clear();
+    } else {
+        s.sortDesc = d.descFirst;
+    }
+    if (s.contents) sortSearch(a, p);
+    else searchChanged(a, p);  // the index sorts all matches, not only the ones shown
+}
+
+void drawHeader(App& a, Pane& p, int pane, const Cols& c, float x0, float y0, float x1, float h) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const Palette& pc = pal();
+    ImGuiIO& io = ImGui::GetIO();
     hline(dl, x0, x1, y0 + h - D(1), pc.borderSoft);
-    struct H {
-        const char* label;
-        const char* sort;
-        float a, b;
-        bool show, right;
-    };
     bool search = p.search.active;
-    H hs[] = {{"Name", "name", c.name0, c.name1, true, false},
-              {"Folder", "", c.folder0, c.folder1, c.showFolder, false},
-              {"Size", "size", c.size0, c.size1, c.showSize, true},
-              {search ? "Modified" : "Modified", "modified", c.mod0, c.mod1, c.showMod, false},
-              {"Type", "kind", c.kind0, c.kind1, c.showKind, false}};
-    for (auto& hh : hs) {
-        if (!hh.show) continue;
-        bool sorted = !search && a.settings.sort == hh.sort;
-        ImGui::SetCursorScreenPos(ImVec2(hh.a - D(6), y0));
-        ImGui::PushID(hh.label);
-        bool clicked = ImGui::InvisibleButton("hdr", ImVec2(hh.b - hh.a + D(12), h));
-        bool hov = ImGui::IsItemHovered() && hh.sort[0] && !search;
-        if (hov) {
-            rect(dl, hh.a - D(6), y0 + D(4), hh.b + D(6), y0 + h - D(4), pc.hover, 6);
+    static struct {
+        int pane = -1;
+        Col col = Col::Name;
+        float startX = 0, startW = 0;
+        bool resizing = false, moving = false;
+    } drag;
+    bool overHeader = ImGui::IsMouseHoveringRect(ImVec2(x0, y0), ImVec2(x1, y0 + h)) && ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+    ImGui::PushClipRect(ImVec2(x0, y0), ImVec2(x1, y0 + h), true);
+    ImGui::PushID(pane);
+    // Edges first: they lie on top of the labels.
+    for (size_t i = 0; i < c.boxes.size(); ++i) {
+        const ColBox& b = c.boxes[i];
+        float ex = b.x1 + D(8);
+        ImGui::PushID(int(i));
+        ImGui::SetCursorScreenPos(ImVec2(ex - D(5), y0));
+        ImGui::InvisibleButton("edge", ImVec2(D(10), h));
+        bool hov = ImGui::IsItemHovered(), act = ImGui::IsItemActive();
+        if (ImGui::IsItemActivated()) {
+            drag = {pane, b.col, io.MousePos.x, (b.x1 - b.x0) / gS, false, false};
+        }
+        if (act && drag.pane == pane && ImGui::IsMouseDragging(0, D(2))) {
+            drag.resizing = true;
+            std::vector<ColSpec> v = frozenSpecs(a, p, c);
+            for (auto& s : v)
+                if (s.col == drag.col) s.width = std::clamp(drag.startW + (io.MousePos.x - drag.startX) / gS, 48.0f, 2000.0f);
+            setColumnSpecs(a, p, v);
+        }
+        if (hov && ImGui::IsMouseDoubleClicked(0)) {
+            std::vector<ColSpec> v = frozenSpecs(a, p, c);
+            v[i].width = fitWidth(a, p, b.col);
+            setColumnSpecs(a, p, v);
+            a.settings.save();
+        }
+        if (ImGui::IsItemDeactivated() && drag.resizing) {
+            drag = {};
+            a.settings.save();
+        }
+        if (hov || act) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+        if (overHeader || act) rect(dl, ex - D(0.5f), y0 + D(7), ex + D(hov || act ? 1.5f : 0.5f), y0 + h - D(7), hov || act ? pc.accent : pc.border, 1);
+        if (hov && !act) tooltip("Drag to resize, double-click to fit");
+        ImGui::PopID();
+    }
+    size_t dropAt = c.boxes.size();
+    p.headerBoxes.clear();
+    for (auto& b : c.boxes) p.headerBoxes.push_back({float(b.col), b.x0, b.x1});
+    p.headerY = y0 + h * 0.5f;
+    for (size_t i = 0; i < c.boxes.size(); ++i) {
+        const ColBox& b = c.boxes[i];
+        const ColDef& d = colDef(b.col);
+        const char* label = colLabel(p, b.col);
+        bool sorted = search ? p.search.sort == d.id : a.settings.sort == d.id;
+        bool desc = search ? p.search.sortDesc : a.settings.sortDesc;
+        ImGui::PushID(d.id);
+        ImGui::SetCursorScreenPos(ImVec2(b.x0 - D(8), y0));
+        bool clicked = ImGui::InvisibleButton("hdr", ImVec2(b.x1 - b.x0 + D(16), h));
+        bool hov = ImGui::IsItemHovered();
+        bool longPress = longPressNow(a);
+        if (ImGui::IsItemActivated()) drag = {pane, b.col, io.MousePos.x, 0, false, false};
+        if (ImGui::IsItemActive() && drag.pane == pane && drag.col == b.col && ImGui::IsMouseDragging(0, D(6))) drag.moving = true;
+        bool menu = longPress || (hov && ImGui::IsMouseClicked(1));
+        if (hov && !drag.moving) {
+            rect(dl, b.x0 - D(5), y0 + D(4), b.x1 + D(3), y0 + h - D(4), pc.hover, 6);
             handCursor();
         }
-        ImGui::PopID();
-        float tw = textWidth(hh.label, Weight::Semi, sz::caption);
-        float tx = hh.right ? hh.b - tw - (sorted ? D(16) : 0) : hh.a;
-        textMid(dl, tx, y0, y0 + h, sorted ? pc.text : pc.muted, hh.label, Weight::Semi, sz::caption);
-        if (sorted) icon(dl, a.settings.sortDesc ? Icon::ExpandMore : Icon::ExpandLess, tx + tw + D(9), y0 + h * 0.5f, 14, pc.accentText);
-        if (clicked && hh.sort[0] && !search) {
-            if (a.settings.sort == hh.sort) a.settings.sortDesc = !a.settings.sortDesc;
-            else {
-                a.settings.sort = hh.sort;
-                a.settings.sortDesc = std::string(hh.sort) == "modified" || std::string(hh.sort) == "size";
+        bool held = drag.moving && drag.pane == pane && drag.col == b.col;
+        float room = b.x1 - b.x0 - (sorted ? D(16) : 0);
+        float tw = std::min(textWidth(label, Weight::Semi, sz::caption), std::max(0.0f, room));
+        float tx = d.right ? b.x1 - tw - (sorted ? D(16) : 0) : b.x0;
+        textMid(dl, tx, y0, y0 + h, withAlpha(sorted ? pc.text : pc.muted, held ? 0.35f : 1.0f), label, Weight::Semi, sz::caption, room);
+        if (sorted) icon(dl, desc ? Icon::ExpandMore : Icon::ExpandLess, tx + tw + D(9), y0 + h * 0.5f, 14, pc.accentText);
+        bool longEnded = gLongPressAt == io.MouseClickedTime[0];
+        if (ImGui::IsItemDeactivated() && held) {
+            // Dropped: put the column where the line was drawn.
+            std::vector<ColSpec> v = columnSpecs(a, p);
+            v.resize(std::min(v.size(), c.boxes.size()));
+            size_t to = 0;
+            for (auto& o : c.boxes) to += io.MousePos.x > (o.x0 + o.x1) * 0.5f;
+            ColSpec me = v[i];
+            v.erase(v.begin() + long(i));
+            if (to > i) --to;
+            if (to != i) {
+                v.insert(v.begin() + long(std::min(to, v.size())), me);
+                setColumnSpecs(a, p, v);
+                a.settings.save();
             }
-            applyView(a);
+            drag = {};
+        } else if (clicked && !held && !longEnded) {
+            sortBy(a, p, b.col);
+        }
+        ImGui::PopID();
+        if (menu) {
+            a.menuPane = pane;
+            a.columnMenu = int(b.col);
+            openMenu("ctx_columns");
         }
     }
-    if (search) {
+    // The empty part of the header has the menu too.
+    if (overHeader && ImGui::IsMouseClicked(1) && !ImGui::IsAnyItemHovered()) {
+        a.menuPane = pane;
+        a.columnMenu = -1;
+        openMenu("ctx_columns");
+    }
+    if (drag.moving && drag.pane == pane) {
+        dropAt = 0;
+        for (auto& o : c.boxes) dropAt += io.MousePos.x > (o.x0 + o.x1) * 0.5f;
+        float lx = dropAt < c.boxes.size() ? c.boxes[dropAt].x0 - D(8) : c.right + D(8);
+        rect(dl, lx - D(1), y0 + D(3), lx + D(1), y0 + h - D(3), pc.accent, 1);
+        const char* label = colLabel(p, drag.col);
+        float w = textWidth(label, Weight::Semi, sz::caption) + D(20), gx = io.MousePos.x + D(8);
+        ImDrawList* fg = ImGui::GetForegroundDrawList();
+        rect(fg, gx, y0 + D(3), gx + w, y0 + h - D(3), pc.raised, 7);
+        ui::frame(fg, gx, y0 + D(3), gx + w, y0 + h - D(3), pc.accent, 7);
+        textMid(fg, gx + D(10), y0, y0 + h, pc.text, label, Weight::Semi, sz::caption);
+        if (!ImGui::IsMouseDown(0)) drag = {};
+    }
+    if (search && !c.boxes.empty() && c.boxes[0].col == Col::Name) {
         SearchState& s = p.search;
         std::string info;
         if (s.contents) info = s.contentDone ? fsx::plural(s.total, "file", "files") + " contain it" : "Reading files… " + fsx::formatCount(s.contentScanned);
         else if (s.total) info = fsx::formatCount(s.total) + (s.fuzzy ? " close matches" : " matches") + "  ·  " + (s.ms < 1 ? "<1" : std::to_string(int(s.ms + 0.5))) + " ms";
-        if (!info.empty() && !c.showKind) {
+        if (!info.empty()) {
             float iw = textWidth(info, Weight::Regular, sz::caption);
-            float ix = c.name0 + textWidth("Name", Weight::Semi, sz::caption) + D(16);
-            if (ix + iw < (c.showFolder ? c.folder0 : c.name1) - D(8))
-                textMid(dl, ix, y0, y0 + h, s.fuzzy ? pc.warn : pc.faint, info, Weight::Regular, sz::caption);
+            float ix = c.boxes[0].x0 + textWidth("Name", Weight::Semi, sz::caption) + D(26);
+            if (ix + iw < c.boxes[0].x1 - D(8)) textMid(dl, ix, y0, y0 + h, s.fuzzy ? pc.warn : pc.faint, info, Weight::Regular, sz::caption);
         }
     }
+    ImGui::PopClipRect();
+    if (a.menuPane == pane && beginMenu("ctx_columns", 230)) {
+        if (a.columnMenu >= 0) {
+            Col col = Col(a.columnMenu);
+            menuHeader(colLabel(p, col));
+            std::vector<ColSpec> v = frozenSpecs(a, p, c);
+            size_t at = 0;
+            while (at < v.size() && v[at].col != col) ++at;
+            auto store = [&](std::vector<ColSpec> n) {
+                setColumnSpecs(a, p, n);
+                a.settings.save();
+            };
+            if (at < v.size()) {
+                if (menuItem("Size to fit", Icon::UnfoldMore)) {
+                    v[at].width = fitWidth(a, p, col);
+                    store(v);
+                }
+                std::vector<ColSpec> keep = columnSpecs(a, p);  // moving keeps automatic widths automatic
+                keep.resize(v.size());
+                if (menuItem("Move left", Icon::ChevronLeft, nullptr, at > 0)) {
+                    std::swap(keep[at], keep[at - 1]);
+                    store(keep);
+                }
+                if (menuItem("Move right", Icon::ChevronRight, nullptr, at + 1 < v.size())) {
+                    std::swap(keep[at], keep[at + 1]);
+                    store(keep);
+                }
+            }
+            menuSeparator();
+        }
+        columnMenuItems(a, p);
+        if (menuItem("Size all to fit", Icon::UnfoldMore)) {
+            std::vector<ColSpec> v = frozenSpecs(a, p, c);
+            for (auto& s : v) s.width = fitWidth(a, p, s.col);
+            setColumnSpecs(a, p, v);
+            a.settings.save();
+        }
+        endMenu();
+    }
+    ImGui::PopID();
 }
 
 }  // namespace
+
+// Checkable list of columns: header menu and the main menu.
+void columnMenuItems(App& a, Pane& p) {
+    menuHeader("Columns");
+    std::vector<ColSpec> v = columnSpecs(a, p);
+    for (auto& d : colDefs()) {
+        if (!colAvailable(p, d.col)) continue;
+        auto at = std::find_if(v.begin(), v.end(), [&](const ColSpec& s) { return s.col == d.col; });
+        bool on = at != v.end();
+        // The menu stays open, so several can be ticked in one go. The name can't be hidden.
+        if (!menuItem(colLabel(p, d.col), Icon::None, nullptr, d.col != Col::Name, false, on, true)) continue;
+        if (on) v.erase(at);
+        else v.push_back({d.col, d.width});
+        setColumnSpecs(a, p, v);
+        a.settings.save();
+        if (p.search.active) searchChanged(a, p);  // owner, permissions... are read when their column is shown
+        break;
+    }
+    menuSeparator();
+    bool fills = std::any_of(v.begin(), v.end(), [](const ColSpec& s) { return s.col == Col::Name && s.width <= 0; });
+    if (menuItem("Name fills the window", Icon::None, nullptr, true, false, fills)) {
+        for (auto& s : v)
+            if (s.col == Col::Name) s.width = fills ? 280.0f : 0.0f;
+        setColumnSpecs(a, p, v);
+        a.settings.save();
+    }
+    if (menuItem("Reset columns", Icon::Refresh, nullptr, columnsCustomised(a, p))) resetColumns(a, p);
+}
 
 void drawPane(App& a, Tab& t, int index, float x0, float y0, float x1, float y1) {
     Pane& p = t.panes[index];
@@ -461,10 +608,8 @@ void drawPane(App& a, Tab& t, int index, float x0, float y0, float x1, float y1)
         }
         y0 += D(44);
     }
-    Cols cols = columns(p, x0, x1);
     bool details = vm == ViewMode::Details;
     float headerH = details && !narrow(a) ? D(30) : 0;
-    if (headerH > 0) drawHeader(a, p, cols, x0, y0, x1, headerH);
     float cy0 = y0 + headerH;
 
     float zoom = a.settings.zoom;
@@ -495,11 +640,20 @@ void drawPane(App& a, Tab& t, int index, float x0, float y0, float x1, float y1)
     ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarRounding, D(5));
     char cid[32];
     std::snprintf(cid, sizeof cid, "##pane%d", index);
-    ImGui::BeginChild(cid, ImVec2(x1 - x0, y1 - cy0), ImGuiChildFlags_None, ImGuiWindowFlags_NoNav);
+    bool sideways = headerH > 0 && layoutColumns(a, p, x0, x1).overflow;
+    ImGui::BeginChild(cid, ImVec2(x1 - x0, y1 - cy0), ImGuiChildFlags_None,
+                      ImGuiWindowFlags_NoNav | (sideways ? ImGuiWindowFlags_HorizontalScrollbar : 0));
     ImGui::PopStyleVar(3);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     float scroll = ImGui::GetScrollY();
-    float viewH = y1 - cy0;
+    if (!sideways) ImGui::SetScrollX(0);
+    p.scrollX = sideways ? ImGui::GetScrollX() : 0;
+    // On a phone the row is a name with a second line of details: only the name box counts.
+    Cols cols = layoutColumns(a, p, x0 - p.scrollX, x1 - p.scrollX);
+    ColBox nameBox = *cols.find(Col::Name);
+    if (phone) nameBox = {Col::Name, x0 + D(14), x1 - D(24)};
+    float rowX0 = x0 - p.scrollX + D(8), rowX1 = sideways ? cols.right + D(8) : x1 - D(14);
+    float viewH = y1 - cy0 - (sideways ? D(10) : 0);
     ImVec2 origin = ImGui::GetCursorScreenPos();  // top of content (already scrolled)
     float top = origin.y;
     float left = x0 + D(8);
@@ -518,7 +672,7 @@ void drawPane(App& a, Tab& t, int index, float x0, float y0, float x1, float y1)
         keepAnimating();
         ImGui::Dummy(ImVec2(1, contentH));
     } else {
-        ImGui::Dummy(ImVec2(x1 - x0 - D(12), contentH));
+        ImGui::Dummy(ImVec2(sideways ? cols.right + D(14) - (x0 - p.scrollX) : x1 - x0 - D(12), contentH));
         // Scroll requests: restore remembered offset or keep the keyboard cursor visible.
         if (p.scrollTo >= 0 && !p.loading) {
             ImGui::SetScrollY(std::min(p.scrollTo, std::max(0.0f, contentH - viewH)));
@@ -545,9 +699,9 @@ void drawPane(App& a, Tab& t, int index, float x0, float y0, float x1, float y1)
                 size_t i = vm == ViewMode::Details ? row : row * size_t(ncols) + size_t(col);
                 if (i >= n) break;
                 const Item& it = p.items[i];
-                float rx0 = left + (vm == ViewMode::Details ? 0 : col * cellW);
+                float rx0 = vm == ViewMode::Details ? rowX0 : left + col * cellW;
                 float ry0 = top + D(8) + float(row) * cellH;
-                float rx1 = vm == ViewMode::Details ? x1 - D(14) : rx0 + cellW - D(4);
+                float rx1 = vm == ViewMode::Details ? rowX1 : rx0 + cellW - D(4);
                 float ry1 = ry0 + cellH - D(2);
                 // Entrance: rows slide up and fade in, staggered.
                 float e = std::clamp(fade * 1.6f - float(std::min<size_t>(row - firstRow, 14)) * 0.06f, 0.0f, 1.0f);
@@ -564,11 +718,11 @@ void drawPane(App& a, Tab& t, int index, float x0, float y0, float x1, float y1)
                 bool renaming = p.renaming == it.path;
                 if (vm == ViewMode::Details) {
                     float is = D((phone ? 26.0f : 20.0f) * (phone ? 1.0f : zoom));
-                    float ix = cols.name0 + is * 0.5f;
+                    float ix = nameBox.x0 + is * 0.5f;
                     float icy = snippets ? ry0 + D(16) : (ry0 + ry1) * 0.5f;
                     drawIconFor(a, dl, it, ix, icy, is, zoom >= 1.6f);
-                    float nx = cols.name0 + is + D(10);
-                    float nameMax = (phone ? x1 - D(24) : cols.name1) - nx;
+                    float nx = nameBox.x0 + is + D(10);
+                    float nameMax = nameBox.x1 - nx;
                     float ly = snippets ? ry0 + D(6) : (phone ? ry0 + D(6) : (ry0 + ry1 - D(sz::body)) * 0.5f - D(1));
                     if (renaming) {
                         drawRename(a, p, nx - D(4), (snippets || phone ? ry0 + D(3) : ry0 + D(2)), nameMax + D(4), (snippets || phone ? D(26) : ry1 - ry0 - D(4)));
@@ -583,28 +737,30 @@ void drawPane(App& a, Tab& t, int index, float x0, float y0, float x1, float y1)
                             if (!part.empty()) meta += (meta.empty() ? "" : "  ·  ") + part;
                         };
                         if (p.search.active) addMeta(fsx::tildePath(it.folder, a.home));
-                        addMeta(sizeText(it));
+                        addMeta(cellText(a, p, it, Col::Size));
                         if (it.mtime) addMeta(fsx::formatDate(it.mtime, int64_t(std::time(nullptr))));
                         textFit(dl, nx, ry0 + D(25), nameMax, mc, meta, Weight::Regular, sz::caption, true);
                     }
                     if (snippets) {
                         std::string snip = (it.line ? std::to_string(it.line) + ": " : "") + it.snippet;
-                        textHighlighted(dl, nx, ry0 + D(26), (cols.showFolder ? cols.folder1 : cols.name1) - nx, mc, c.accentText, snip,
+                        textHighlighted(dl, nx, ry0 + D(26), std::min(x1, rowX1) - D(8) - nx, mc, c.accentText, snip,
                                         p.search.words, Weight::Regular, sz::small);
                     }
                     if (!phone) {
                         float my = (snippets ? ry0 + D(6) : ly);
-                        if (cols.showFolder)
-                            textFit(dl, cols.folder0, my, cols.folder1 - cols.folder0, mc, fsx::tildePath(it.folder, a.home), Weight::Regular, sz::body, true);
-                        if (cols.showSize) {
-                            std::string s = sizeText(it);
-                            float sw = textWidth(s, Weight::Regular, sz::body);
-                            text(dl, cols.size1 - sw, my, mc, s);
+                        for (auto& b : cols.boxes) {
+                            if (b.col == Col::Name || b.x1 < x0 || b.x0 > x1) continue;
+                            std::string s = cellText(a, p, it, b.col);
+                            float w = b.x1 - b.x0;
+                            if (colDef(b.col).right) {
+                                float sw = textWidth(s, Weight::Regular, sz::body);
+                                if (sw < w) {
+                                    text(dl, b.x1 - sw, my, mc, s);
+                                    continue;
+                                }
+                            }
+                            textFit(dl, b.x0, my, w, mc, s, Weight::Regular, sz::body, b.col == Col::Location);
                         }
-                        if (cols.showMod)
-                            textFit(dl, cols.mod0, my, cols.mod1 - cols.mod0, mc,
-                                    a.selftest ? fsx::formatDateLong(it.mtime).substr(0, 10) : fsx::formatDate(it.mtime, int64_t(std::time(nullptr))));
-                        if (cols.showKind) textFit(dl, cols.kind0, my, cols.kind1 - cols.kind0, mc, p.path == kTrashUri ? fsx::tildePath(it.folder, a.home) : kindText(it));
                     }
                 } else if (vm == ViewMode::Grid) {
                     float is = std::min(cellW, cellH) * 0.56f;
@@ -686,8 +842,8 @@ void drawPane(App& a, Tab& t, int index, float x0, float y0, float x1, float y1)
         for (size_t i = 0; i < n; ++i) {
             size_t row = vm == ViewMode::Details ? i : i / size_t(ncols);
             int col = vm == ViewMode::Details ? 0 : int(i % size_t(ncols));
-            float rx0 = left + (vm == ViewMode::Details ? 0 : col * cellW);
-            float rx1 = vm == ViewMode::Details ? cols.name1 : rx0 + cellW;
+            float rx0 = vm == ViewMode::Details ? nameBox.x0 : left + col * cellW;
+            float rx1 = vm == ViewMode::Details ? nameBox.x1 : rx0 + cellW;
             float ry0 = top + scroll + D(8) + float(row) * cellH, ry1 = ry0 + cellH;
             if (rx1 > bx0 && rx0 < bx1 && ry1 > by0 && ry0 < by1) p.selected.insert(p.items[i].path);
         }
@@ -709,8 +865,10 @@ void drawPane(App& a, Tab& t, int index, float x0, float y0, float x1, float y1)
     // Touch: drag to scroll.
     if (touchInput(a) && ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && ImGui::IsMouseDragging(0)) {
         ImGui::SetScrollY(scroll - io.MouseDelta.y);
+        if (sideways) ImGui::SetScrollX(p.scrollX - io.MouseDelta.x);
     }
     ImGui::EndChild();
+    if (headerH > 0) drawHeader(a, p, index, cols, x0, y0, x1, headerH);
 
     // Keyboard for the active pane.
     if (activePane && !io.WantTextInput && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel) &&
@@ -719,14 +877,24 @@ void drawPane(App& a, Tab& t, int index, float x0, float y0, float x1, float y1)
         int page = std::max(1, int(viewH / cellH) - 1) * (vm == ViewMode::Details ? 1 : ncols);
         bool shift = io.KeyShift, alt = io.KeyAlt, ctrl = io.KeyCtrl;
         if (!alt) {
-            if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) moveFocus(p, step, shift);
-            if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) moveFocus(p, -step, shift);
-            if (vm != ViewMode::Details && ImGui::IsKeyPressed(ImGuiKey_RightArrow)) moveFocus(p, 1, shift);
-            if (vm != ViewMode::Details && ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) moveFocus(p, -1, shift);
-            if (ImGui::IsKeyPressed(ImGuiKey_PageDown)) moveFocus(p, page, shift);
-            if (ImGui::IsKeyPressed(ImGuiKey_PageUp)) moveFocus(p, -page, shift);
-            if (ImGui::IsKeyPressed(ImGuiKey_Home)) moveFocus(p, -int(n), shift);
-            if (ImGui::IsKeyPressed(ImGuiKey_End)) moveFocus(p, int(n), shift);
+            const std::string focusWas = p.focus;
+            if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) moveFocus(p, step, shift, !ctrl || shift);
+            if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) moveFocus(p, -step, shift, !ctrl || shift);
+            if (vm != ViewMode::Details && ImGui::IsKeyPressed(ImGuiKey_RightArrow)) moveFocus(p, 1, shift, !ctrl || shift);
+            if (vm != ViewMode::Details && ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) moveFocus(p, -1, shift, !ctrl || shift);
+            if (!ctrl && ImGui::IsKeyPressed(ImGuiKey_PageDown)) moveFocus(p, page, shift, !ctrl || shift);
+            if (!ctrl && ImGui::IsKeyPressed(ImGuiKey_PageUp)) moveFocus(p, -page, shift, !ctrl || shift);
+            if (ImGui::IsKeyPressed(ImGuiKey_Home)) moveFocus(p, -int(n), shift, !ctrl || shift);
+            if (ImGui::IsKeyPressed(ImGuiKey_End)) moveFocus(p, int(n), shift, !ctrl || shift);
+            const std::string focusNow = p.focus;
+            if (focusNow != focusWas) a.keyCursor = ctrl && !shift;
+            // Ctrl+Space ticks the item under the cursor; Space alone selects it.
+            if (ImGui::IsKeyPressed(ImGuiKey_Space, false) && !p.focus.empty() && (ctrl || p.typeAhead.empty() || a.now - p.typeAheadAt > 0.9)) {
+                if (ctrl && p.selected.count(p.focus)) p.selected.erase(p.focus);
+                else p.selected.insert(p.focus);
+                p.anchor = p.focus;
+                p.typeAhead.clear();
+            }
         }
         if ((ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter)) && !alt) {
             auto sel = selectedItems(p);
@@ -753,7 +921,7 @@ void drawPane(App& a, Tab& t, int index, float x0, float y0, float x1, float y1)
                 if (ImGui::IsKeyPressed(ImGuiKey(k), false) && !shift) typed.push_back(char('0' + (k - ImGuiKey_0)));
             if (ImGui::IsKeyPressed(ImGuiKey_Period, false)) typed.push_back('.');
             if (ImGui::IsKeyPressed(ImGuiKey_Minus, false)) typed.push_back(shift ? '_' : '-');
-            if (ImGui::IsKeyPressed(ImGuiKey_Space, false) && !p.typeAhead.empty()) typed.push_back(' ');
+            if (ImGui::IsKeyPressed(ImGuiKey_Space, false) && !p.typeAhead.empty() && a.now - p.typeAheadAt < 0.9) typed.push_back(' ');
             for (char ch : typed) {
                 if (a.now - p.typeAheadAt > 0.9) p.typeAhead.clear();
                 p.typeAhead.push_back(ch);
@@ -807,7 +975,8 @@ void drawItemMenu(App& a) {
     if (beginMenu("ctx_item", 240)) {
         if (one && sel[0]->dir) {
             if (menuItem("Open", Icon::FolderOpen, "Enter")) openItem(a, p, *sel[0]);
-            if (menuItem("Open in new tab", Icon::Tab, "Middle click")) openItem(a, p, *sel[0], true);
+            if (menuItem("Open in new tab", Icon::Tab, "Ctrl+Enter")) openItem(a, p, *sel[0], true);
+            if (menuItem("Open in new window", Icon::OpenInNew)) newWindow(a, sel[0]->path);
         } else if (one) {
             if (menuItem("Open", Icon::OpenInNew, "Enter")) openItem(a, p, *sel[0]);
         }
@@ -828,12 +997,12 @@ void drawItemMenu(App& a) {
             tmp.path = sel[0]->path;
             paste(a, tmp);
         }
-        if (menuItem("Duplicate", Icon::CopyAll)) duplicateSelection(a, p);
+        if (menuItem("Duplicate", Icon::CopyAll, "Ctrl+Shift+D")) duplicateSelection(a, p);
         if (menuItem(sel.size() > 1 ? "Rename all…" : "Rename", Icon::DriveFileRenameOutline, "F2")) startRename(a, p);
         menuSeparator();
         if (allArchives && menuItem("Extract here", Icon::Unarchive)) extractSelection(a, p);
         if (menuItem("Compress…", Icon::FolderZip)) startCompress(a, p);
-        if (menuItem("Copy path", Icon::Link)) copyPathToClipboard(a, p);
+        if (menuItem("Copy path", Icon::Link, "Ctrl+Shift+C")) copyPathToClipboard(a, p);
         if (one && sel[0]->dir && menuItem(fsx::isBookmarked(sel[0]->path) ? "Remove bookmark" : "Bookmark", Icon::BookmarkAdd, "Ctrl+D"))
             bookmarkToggle(a, sel[0]->path);
         if (one && sel[0]->dir && menuItem("Open terminal here", Icon::Terminal)) {
@@ -853,7 +1022,7 @@ void drawItemMenu(App& a) {
     }
     if (beginMenu("ctx_space", 240)) {
         if (menuItem("New folder", Icon::CreateNewFolder, "Ctrl+Shift+N")) startNewFolder(a, p, false);
-        if (menuItem("New file", Icon::NoteAdd)) startNewFolder(a, p, true);
+        if (menuItem("New file", Icon::NoteAdd, "Ctrl+Alt+N")) startNewFolder(a, p, true);
         if (menuItem("Paste", Icon::ContentPaste, "Ctrl+V")) paste(a, p);
         menuSeparator();
         if (menuItem("Select all", Icon::SelectAll, "Ctrl+A")) selectAll(p);
@@ -874,9 +1043,9 @@ void drawItemMenu(App& a) {
         menuSeparator();
         if (menuItem("Open terminal here", Icon::Terminal, "F4")) openTerminalHere(a, p);
         if (menuItem("Disk usage", Icon::PieChart, "Ctrl+U")) openUsage(a, p, p.path);
-        if (menuItem("Copy path", Icon::Link)) copyPathToClipboard(a, p);
+        if (menuItem("Copy path", Icon::Link, "Ctrl+Shift+C")) copyPathToClipboard(a, p);
         if (menuItem(fsx::isBookmarked(p.path) ? "Remove bookmark" : "Bookmark this folder", Icon::BookmarkAdd, "Ctrl+D")) bookmarkToggle(a, p.path);
-        if (menuItem("Properties", Icon::Info)) openProperties(a, {p.path});
+        if (menuItem("Properties", Icon::Info, "Alt+Enter")) openProperties(a, {p.path});
         endMenu();
     }
     if (beginMenu("ctx_trash_item", 220)) {
