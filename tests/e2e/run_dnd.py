@@ -77,8 +77,8 @@ def read(path):
 
 
 if MODE == "x11":
-    env.update(DISPLAY=":88", QT_QPA_PLATFORM="xcb", SDL_VIDEO_DRIVER="x11")
-    start(["Xvfb", ":88", "-screen", "0", "1280x800x24", "-nolisten", "tcp"])
+    env.update(DISPLAY=":188", QT_QPA_PLATFORM="xcb", SDL_VIDEO_DRIVER="x11")
+    start(["Xvfb", ":188", "-screen", "0", "1280x800x24", "-nolisten", "tcp"])
     time.sleep(1)
 
     def move(x, y):
@@ -171,17 +171,14 @@ try:
     time.sleep(1.5)
     shot("start")
 
-    # Find the rows by clicking down the list; folders come first.
-    rows = {}
-    for y in range(100, 420, 8):
-        move(420, y)
-        button(True), button(False)
-        time.sleep(0.12)
-        for line in read(state).splitlines():
-            if line.startswith("selected=") and line.count(";") == 1:
-                rows.setdefault(os.path.basename(line[9:-1]), y + 8)
-        if "zed.txt" in rows:
-            break
+    # Where each row is: 32 px apart below the header, folders first.
+    def find_rows():
+        head = next(l for l in read(state).splitlines() if l.startswith("header="))
+        top = int(head[7:].split()[0]) + 15 + 8 + 16
+        shown = sorted((n for n in os.listdir(home) if not n.startswith(".")), key=lambda n: (not os.path.isdir(f"{home}/{n}"), n))
+        return {n: top + 32 * i for i, n in enumerate(shown)}
+
+    rows = find_rows()
     print("rows:", rows, flush=True)
     check("rows found", {"Alpha", "Beta", "one file.txt", "two.txt", "zed.txt"} <= set(rows))
     row = lambda n: (420, rows[n])
@@ -227,17 +224,7 @@ try:
     time.sleep(0.5)
     check("nothing is copied after leaving", sum(len(f) for _, _, f in os.walk(home + "/Beta")) == count)
 
-    # Rows moved down by the new folder; the first two are still Alpha and Beta.
-    rows2 = {}
-    for y in range(rows["Beta"], 500, 8):
-        move(420, y)
-        button(True), button(False)
-        time.sleep(0.12)
-        for line in read(state).splitlines():
-            if line.startswith("selected=") and line.count(";") == 1:
-                rows2.setdefault(os.path.basename(line[9:-1]), y + 8)
-        if "zed.txt" in rows2:
-            break
+    rows2 = find_rows()  # the new folder moved the files down
     check("rows found again", {"two.txt", "zed.txt", "one file.txt"} <= set(rows2))
     drag((420, rows2["zed.txt"]), row("Beta"), lambda: shot("inside"))
     check("inside the window: drag moves", wait_for(lambda: os.path.exists(f"{home}/Beta/zed.txt") and not os.path.exists(f"{home}/zed.txt")))

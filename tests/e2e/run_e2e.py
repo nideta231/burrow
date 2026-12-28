@@ -40,7 +40,7 @@ for rel, data in files.items():
 
 env = dict(os.environ)
 env.update(HOME=home, XDG_CONFIG_HOME=f"{home}/.config", XDG_DATA_HOME=f"{home}/.local/share",
-           XDG_CACHE_HOME=f"{home}/.cache", XDG_RUNTIME_DIR=f"{root}/run", DISPLAY=":87",
+           XDG_CACHE_HOME=f"{home}/.cache", XDG_RUNTIME_DIR=f"{root}/run", DISPLAY=":187",
            BURROW_SIZE="1280x800", TERMINAL="true", BURROW_UI_STATE=os.path.join(root, "ui-state.txt"))
 os.makedirs(env["XDG_RUNTIME_DIR"], mode=0o700)
 os.makedirs(f"{home}/.config/burrow")
@@ -58,7 +58,7 @@ with open(f"{home}/.config/mimeapps.list", "w") as f:
 with open(f"{home}/.config/burrow/index.conf", "w") as f:
     f.write(f"root = {home}\n")
 
-xvfb = subprocess.Popen(["Xvfb", ":87", "-screen", "0", "1280x800x24", "-nolisten", "tcp"],
+xvfb = subprocess.Popen(["Xvfb", ":187", "-screen", "0", "1280x800x24", "-nolisten", "tcp"],
                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 time.sleep(0.8)
 log = open(os.path.join(root, "burrow.log"), "w")

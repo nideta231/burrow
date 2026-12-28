@@ -39,9 +39,9 @@ with open(f"{home}/.config/burrow/index.conf", "w") as f:
     f.write(f"root = {home}\n")
 env = {k: v for k, v in os.environ.items() if k != "WAYLAND_DISPLAY"}
 env.update(HOME=home, XDG_CONFIG_HOME=f"{home}/.config", XDG_DATA_HOME=f"{home}/.local/share", XDG_CACHE_HOME=f"{home}/.cache",
-           XDG_RUNTIME_DIR=f"{root}/run", DISPLAY=":86", SDL_VIDEO_DRIVER="x11", BURROW_SIZE="1280x800", TERMINAL=f"{root}/term",
+           XDG_RUNTIME_DIR=f"{root}/run", DISPLAY=":186", SDL_VIDEO_DRIVER="x11", BURROW_SIZE="1280x800", TERMINAL=f"{root}/term",
            BURROW_UI_STATE=state)
-xvfb = subprocess.Popen(["Xvfb", ":86", "-screen", "0", "1280x800x24", "-nolisten", "tcp"], stderr=subprocess.DEVNULL)
+xvfb = subprocess.Popen(["Xvfb", ":186", "-screen", "0", "1280x800x24", "-nolisten", "tcp"], stderr=subprocess.DEVNULL)
 time.sleep(1)
 app = subprocess.Popen([BIN, home], env=env, stderr=subprocess.DEVNULL)
 failed = []
